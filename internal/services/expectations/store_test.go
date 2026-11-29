@@ -383,3 +383,49 @@ func TestStore_HistoryConcurrentAtLimit(t *testing.T) {
 	}()
 	wg.Wait()
 }
+
+func TestStore_FindMatch_NewestWins(t *testing.T) {
+	broad := &models.Expectation{Method: strPtr("GET"), Path: strPtr("/api/.*"), MockResponse: "broad"}
+	specific := &models.Expectation{Method: strPtr("GET"), Path: strPtr("/api/users"), MockResponse: "specific"}
+
+	s := NewStore()
+	require.NoError(t, s.AddExpectation(broad))
+	require.NoError(t, s.AddExpectation(specific))
+
+	got, ok := s.FindMatch("GET", "/api/users", "")
+	require.True(t, ok)
+	require.Equal(t, "specific", got.MockResponse)
+
+	// updating the older expectation keeps its position, so the newer one still wins
+	require.NoError(t, s.UpdateExpectation(broad.ID.String(), &models.Expectation{
+		Method: strPtr("GET"), Path: strPtr("/api/.*"), MockResponse: "broad-updated",
+	}))
+	got, ok = s.FindMatch("GET", "/api/users", "")
+	require.True(t, ok)
+	require.Equal(t, "specific", got.MockResponse)
+}
+
+func TestStore_FindNearMisses_NewestFirst(t *testing.T) {
+	s := NewStore()
+	for _, body := range []string{"a", "b", "c"} {
+		require.NoError(t, s.AddExpectation(&models.Expectation{
+			Method: strPtr("POST"), Path: strPtr("/x"), Request: strPtr(body), MockResponse: body,
+		}))
+	}
+
+	got := s.FindNearMisses("POST", "/x", "zzz", 2)
+	require.Len(t, got, 2)
+	require.Equal(t, "c", got[0].MockResponse)
+	require.Equal(t, "b", got[1].MockResponse)
+}
+
+func TestStore_DumpAvailableExpectations_InsertionOrder(t *testing.T) {
+	s := NewStore()
+	for _, p := range []string{"/1", "/2"} {
+		require.NoError(t, s.AddExpectation(&models.Expectation{Path: strPtr(p)}))
+	}
+
+	got := s.DumpAvailableExpectations()
+	require.Equal(t, "/1", *got[0].Path)
+	require.Equal(t, "/2", *got[1].Path)
+}
