@@ -45,6 +45,10 @@ Each expectation is an object with the following fields:
 - `delay_ms`: Optional delay in milliseconds before the response is written, to simulate a slow upstream. Range 0–60000; values outside it are rejected (`400` via the API, load error from a file). The request is recorded in the history before the delay starts.
 - `mock`: The response body string. Can start with `@` to load from a file (e.g. `@/path/to/response.json`). File references (`@...`) are only honored in the startup config; the REST API rejects them, except when re-saving an unchanged file-backed expectation.
 
+#### Unmatched requests
+
+A request no expectation matches gets `404` with the header `X-Mock-Server: unmatched` and a plain-text body, e.g. `mock-server: no expectation matched POST /v1/charges`. If some expectations match the method and path but not the body, up to 5 of them are listed by `id` (their regex is not shown). The request is still recorded in the history.
+
 #### Example `expectations.yaml`
 
 ```yaml

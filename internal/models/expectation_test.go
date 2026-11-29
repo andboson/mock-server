@@ -517,3 +517,25 @@ func TestExpectation_IncrementMatchedCount(t *testing.T) {
 	e2.IncrementMatchedCount()
 	require.Equal(t, 11, e2.MatchedCount)
 }
+
+func TestExpectation_NearMiss(t *testing.T) {
+	sp := func(s string) *string { return &s }
+	tests := []struct {
+		name string
+		e    Expectation
+		want bool
+	}{
+		{"body differs", Expectation{Method: sp("POST"), Path: sp("/a"), Request: sp("x")}, true},
+		{"body matches", Expectation{Method: sp("POST"), Path: sp("/a"), Request: sp("b")}, false},
+		{"method differs", Expectation{Method: sp("GET"), Path: sp("/a"), Request: sp("x")}, false},
+		{"path differs", Expectation{Method: sp("POST"), Path: sp("/z"), Request: sp("x")}, false},
+		{"no request", Expectation{Method: sp("POST"), Path: sp("/a")}, false},
+		{"wildcard request", Expectation{Method: sp("POST"), Path: sp("/a"), Request: sp("*")}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.NoError(t, tt.e.Compile())
+			require.Equal(t, tt.want, tt.e.NearMiss("POST", "/a", "b"))
+		})
+	}
+}

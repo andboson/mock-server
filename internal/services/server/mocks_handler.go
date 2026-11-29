@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -11,7 +12,10 @@ import (
 	"github.com/andboson/mock-server/internal/models"
 )
 
-const maxRequestBodyBytes = 10 << 20
+const (
+	maxRequestBodyBytes = 10 << 20
+	maxNearMisses       = 5
+)
 
 // ServeHTTP handles the incoming HTTP request.
 func (h *Server) ServeMocks(w http.ResponseWriter, r *http.Request) {
@@ -69,7 +73,17 @@ func (h *Server) ServeMocks(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !found {
+		w.Header().Set("X-Mock-Server", "unmatched")
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusNotFound)
+		_, _ = fmt.Fprintf(w, "mock-server: no expectation matched %s %s\n", r.Method, r.URL.Path)
+
+		if misses := h.store.FindNearMisses(r.Method, r.URL.Path, bodyStr, maxNearMisses); len(misses) > 0 {
+			_, _ = fmt.Fprintln(w, "near misses (method and path match, body does not):")
+			for _, m := range misses {
+				_, _ = fmt.Fprintf(w, "- id: %s\n", m.ID)
+			}
+		}
 
 		return
 	}

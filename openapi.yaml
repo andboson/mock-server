@@ -2,7 +2,13 @@ openapi: 3.0.0
 info:
   title: Mock Server API
   version: 1.0.0
-  description: API for managing mock expectations
+  description: |
+    API for managing mock expectations.
+
+    A request to any other path that no expectation matches gets `404` with the header
+    `X-Mock-Server: unmatched` and a plain-text body naming the method and path, followed by up to 5
+    near misses (expectations whose method and path match but whose body does not) listed by `id`.
+    The expectation's regex is never shown.
 paths:
   /api/expectation:
     post:
