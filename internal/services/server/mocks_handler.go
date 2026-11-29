@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/andboson/mock-server/internal/models"
 )
@@ -71,6 +72,17 @@ func (h *Server) ServeMocks(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 
 		return
+	}
+
+	if exp.DelayMS > 0 {
+		timer := time.NewTimer(time.Duration(exp.DelayMS) * time.Millisecond)
+		defer timer.Stop()
+
+		select {
+		case <-timer.C:
+		case <-r.Context().Done():
+			return
+		}
 	}
 
 	// Write response headers

@@ -12,6 +12,7 @@ type Expectation struct {
 	StatusCode   int               `json:"status"`
 	Headers      map[string]string `json:"headers"`
 	MockResponse string            `json:"mock"` // Response body or @filename
+	DelayMS      int               `json:"delay_ms,omitempty"`
 }
 
 // ExpectationCreate represents the payload to create a new expectation.
@@ -21,7 +22,8 @@ type ExpectationCreate struct {
 	Request      string            `json:"request,omitempty"` // Regex for request body matching
 	StatusCode   int               `json:"status,omitempty"`
 	Headers      map[string]string `json:"headers,omitempty"`
-	MockResponse string            `json:"mock,omitempty"` // Response body or @filename
+	MockResponse string            `json:"mock,omitempty"`     // Response body or @filename
+	DelayMS      int               `json:"delay_ms,omitempty"` // 0..60000
 }
 
 // ExpectationID response when an expectation is created.

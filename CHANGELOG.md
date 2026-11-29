@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Optional `delay_ms` (0–60000) on an expectation delays the response to simulate slow upstreams; out-of-range values are rejected with `400`
 - `GET /api/history` returns received requests as JSON (with the matched `expectation_id`)
 - `DELETE /api/history` and `DELETE /api/expectations` reset state between tests
 - Client methods `GetHistory`, `ClearHistory`, `ClearExpectations`
