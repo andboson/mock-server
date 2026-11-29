@@ -22,7 +22,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ExpectationId'
         '400':
-          description: Invalid request
+          description: Invalid JSON, unknown field, invalid regex or file-based mock response
         '500':
           description: Internal server error
   /api/expectation/{id}:
@@ -128,10 +128,15 @@ components:
           type: string
     ExpectationCreate:
       type: object
+      additionalProperties: false
       required:
         - method
         - path
       properties:
+        id:
+          type: string
+          format: uuid
+          description: Ignored; accepted so that an exported expectation can be sent back
         method:
           type: string
           example: GET

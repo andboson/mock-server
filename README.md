@@ -187,6 +187,8 @@ The server provides a REST API to manage expectations dynamically.
 
 Paths under `/api/expectation`, `/api/expectations` and `/api/history` are reserved for this API and can't be mocked.
 
+`POST` and `PUT` accept only the fields listed under [Expectation Format](#expectation-format), plus `id`, a UUID that is ignored, so that an exported expectation can be sent back. An unknown field, an invalid regex or a file mock response that can't be loaded returns `400` with the reason.
+
 ### OpenAPI Specification
 
 An OpenAPI 3.0 specification is available in `openapi.yaml`. You can use this file with tools like Swagger UI or Postman to interact with the API.
