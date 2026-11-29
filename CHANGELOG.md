@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - `/api/history` and `DELETE /api/expectations` are now reserved API routes and can no longer be mocked
+- **Breaking:** `POST /api/expectation` and `PUT /api/expectation/{id}` reject unknown JSON fields; clients sending extra fields now get `400` naming the field
+
+### Fixed
+- Invalid path or request regexes and unloadable file mock responses now return `400` with the error text instead of `500`
 
 ## [1.2.1] - 2026-02-07
 

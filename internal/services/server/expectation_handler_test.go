@@ -2,7 +2,9 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/andboson/mock-server/internal/models"
 	"github.com/andboson/mock-server/internal/services/expectations"
+	"github.com/andboson/mock-server/pkg/client"
 
 	"github.com/stretchr/testify/require"
 )
@@ -258,4 +261,124 @@ func TestServer_FileMockRejectedViaAPI(t *testing.T) {
 		defer func() { _ = resp.Body.Close() }()
 		require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	})
+}
+
+func postExpectation(srv *Server, body string) *http.Response {
+	req := httptest.NewRequest(http.MethodPost, "/api/expectation", bytes.NewBufferString(body))
+	w := httptest.NewRecorder()
+	srv.AddExpectationHandler(w, req)
+	return w.Result()
+}
+
+func requireBadRequest(t *testing.T, resp *http.Response, wantText string) {
+	t.Helper()
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode, string(body))
+	require.Contains(t, string(body), wantText)
+}
+
+func TestServer_UnknownFieldRejected(t *testing.T) {
+	const payload = `{"method":"GET","path":"/x","status_code":418}`
+
+	t.Run("POST", func(t *testing.T) {
+		store := expectations.NewStore()
+		srv := &Server{store: store}
+		requireBadRequest(t, postExpectation(srv, payload), `unknown field "status_code"`)
+		require.Empty(t, store.DumpAvailableExpectations())
+	})
+
+	t.Run("PUT", func(t *testing.T) {
+		store := expectations.NewStore()
+		srv := &Server{store: store}
+		exp := &models.Expectation{MockResponse: "plain"}
+		require.NoError(t, store.AddExpectation(exp))
+		requireBadRequest(t, putExpectation(srv, exp.ID.String(), payload), `unknown field "status_code"`)
+		require.Equal(t, "plain", store.DumpAvailableExpectations()[0].MockResponse)
+	})
+}
+
+func TestServer_InvalidRegexRejected(t *testing.T) {
+	tests := []struct {
+		name    string
+		payload string
+	}{
+		{name: "path", payload: `{"path":"/y("}`},
+		{name: "request body", payload: `{"request":"y("}`},
+	}
+
+	for _, tt := range tests {
+		t.Run("POST "+tt.name, func(t *testing.T) {
+			store := expectations.NewStore()
+			srv := &Server{store: store}
+			requireBadRequest(t, postExpectation(srv, tt.payload), "missing closing )")
+			require.Empty(t, store.DumpAvailableExpectations())
+		})
+
+		t.Run("PUT "+tt.name, func(t *testing.T) {
+			store := expectations.NewStore()
+			srv := &Server{store: store}
+			exp := &models.Expectation{MockResponse: "plain"}
+			require.NoError(t, store.AddExpectation(exp))
+			requireBadRequest(t, putExpectation(srv, exp.ID.String(), tt.payload), "missing closing )")
+			require.Equal(t, "plain", store.DumpAvailableExpectations()[0].MockResponse)
+		})
+	}
+}
+
+func TestServer_UnloadableFileMockRejected(t *testing.T) {
+	store := expectations.NewStore()
+	srv := &Server{store: store}
+	path := filepath.Join(t.TempDir(), "r.json")
+	require.NoError(t, os.WriteFile(path, []byte("hi"), 0o600))
+	exp := &models.Expectation{MockResponse: "@" + path}
+	require.NoError(t, store.AddExpectation(exp))
+	require.NoError(t, os.Remove(path))
+
+	// Re-saving the unchanged file reference is allowed, but the file is gone.
+	requireBadRequest(t, putExpectation(srv, exp.ID.String(), `{"mock":"@`+path+`"}`), "no such file")
+}
+
+func TestServer_ExportedExpectationCanBeReposted(t *testing.T) {
+	store := expectations.NewStore()
+	srv := &Server{store: store}
+	created := postExpectation(srv, `{"method":"POST","path":"/e","request":"a.*","status":201,"headers":{"X-A":"1"},"mock":"ok"}`)
+	defer func() { _ = created.Body.Close() }()
+	require.Equal(t, http.StatusCreated, created.StatusCode)
+
+	w := httptest.NewRecorder()
+	srv.GetAllExpectationsHandler(w, httptest.NewRequest(http.MethodGet, "/api/expectations", nil))
+	var exported []json.RawMessage
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&exported))
+	require.Len(t, exported, 1)
+
+	resp := postExpectation(srv, string(exported[0]))
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusCreated, resp.StatusCode)
+}
+
+// TestServer_GoClientPayloadsAccepted guards against pkg/client sending a field the strict API does not know.
+func TestServer_GoClientPayloadsAccepted(t *testing.T) {
+	store := expectations.NewStore()
+	ts := httptest.NewServer(NewServer("", nil, store).server.Handler)
+	defer ts.Close()
+
+	c := client.New(ts.URL, nil)
+	exp := client.ExpectationCreate{
+		Method:       "POST",
+		Path:         "/c",
+		Request:      "a.*",
+		StatusCode:   http.StatusAccepted,
+		Headers:      map[string]string{"X-A": "1"},
+		MockResponse: "ok",
+	}
+
+	created, err := c.CreateExpectation(context.Background(), exp)
+	require.NoError(t, err)
+
+	exp.MockResponse = "updated"
+	_, err = c.UpdateExpectation(context.Background(), created.ID, exp)
+	require.NoError(t, err)
+	require.Equal(t, "updated", store.DumpAvailableExpectations()[0].MockResponse)
 }

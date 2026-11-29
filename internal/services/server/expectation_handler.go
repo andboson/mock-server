@@ -2,15 +2,33 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"strings"
 
 	"github.com/andboson/mock-server/internal/models"
+	"github.com/andboson/mock-server/internal/services/expectations"
 )
 
 const errFileMock = "file-based mock responses cannot be set via the API"
+
+// decodeStrict decodes JSON from r into v, rejecting fields v does not have.
+func decodeStrict(r io.Reader, v any) error {
+	dec := json.NewDecoder(r)
+	dec.DisallowUnknownFields()
+	return dec.Decode(v)
+}
+
+// storeErrorStatus picks the HTTP status for an error from adding or updating an expectation.
+func storeErrorStatus(err error) int {
+	if errors.Is(err, expectations.ErrInvalidExpectation) {
+		return http.StatusBadRequest
+	}
+	return http.StatusInternalServerError
+}
 
 // AddExpectationHandler handles the creation of a new expectation via API.
 func (h *Server) AddExpectationHandler(w http.ResponseWriter, r *http.Request) {
@@ -19,8 +37,8 @@ func (h *Server) AddExpectationHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req models.Expectation
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "Invalid request body", http.StatusBadRequest)
+	if err := decodeStrict(r.Body, &req); err != nil {
+		http.Error(w, fmt.Sprintf("Invalid request body: %v", err), http.StatusBadRequest)
 		return
 	}
 	if strings.HasPrefix(req.MockResponse, "@") {
@@ -29,7 +47,7 @@ func (h *Server) AddExpectationHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := h.store.AddExpectation(&req); err != nil {
 		log.Printf("Failed to add expectation: %v", err)
-		http.Error(w, fmt.Sprintf("Failed to add expectation: %v", err), http.StatusInternalServerError)
+		http.Error(w, fmt.Sprintf("Failed to add expectation: %v", err), storeErrorStatus(err))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -90,8 +108,8 @@ func (h *Server) UpdateExpectationHandler(w http.ResponseWriter, r *http.Request
 	}
 
 	var req models.Expectation
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "Invalid request body", http.StatusBadRequest)
+	if err := decodeStrict(r.Body, &req); err != nil {
+		http.Error(w, fmt.Sprintf("Invalid request body: %v", err), http.StatusBadRequest)
 		return
 	}
 
@@ -109,7 +127,7 @@ func (h *Server) UpdateExpectationHandler(w http.ResponseWriter, r *http.Request
 
 	if err := h.store.UpdateExpectation(id, &req); err != nil {
 		log.Printf("Failed to update expectation: %v", err)
-		http.Error(w, fmt.Sprintf("Failed to update expectation: %v", err), http.StatusInternalServerError)
+		http.Error(w, fmt.Sprintf("Failed to update expectation: %v", err), storeErrorStatus(err))
 		return
 	}
 

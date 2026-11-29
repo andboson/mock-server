@@ -1,11 +1,16 @@
 package expectations
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 
 	"github.com/andboson/mock-server/internal/models"
 )
+
+// ErrInvalidExpectation marks errors caused by the content of an expectation,
+// as opposed to failures of the store itself.
+var ErrInvalidExpectation = errors.New("invalid expectation")
 
 // Store holds the expectations and request history in memory.
 // It is safe for concurrent use.
@@ -24,17 +29,26 @@ func NewStore() *Store {
 	}
 }
 
+// prepare compiles the regexes of e and loads its file-based mock response.
+func prepare(e *models.Expectation) error {
+	if err := e.Compile(); err != nil {
+		return fmt.Errorf("%w: failed to compile regexp: %w", ErrInvalidExpectation, err)
+	}
+
+	if err := e.CheckMockResponse(); err != nil {
+		return fmt.Errorf("%w: failed to check mock response: %w", ErrInvalidExpectation, err)
+	}
+
+	return nil
+}
+
 // AddExpectation adds a new expectation to the store.
 // It compiles the expectation's regexes before adding.
 func (s *Store) AddExpectation(e *models.Expectation) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := e.Compile(); err != nil {
-		return fmt.Errorf("failed to compile regexp: %w", err)
-	}
-
-	if err := e.CheckMockResponse(); err != nil {
-		return fmt.Errorf("failed to check mock response: %w", err)
+	if err := prepare(e); err != nil {
+		return err
 	}
 
 	e.CreateID()
@@ -80,12 +94,8 @@ func (s *Store) UpdateExpectation(id string, updated *models.Expectation) error 
 
 	for i, e := range s.expectations {
 		if e.ID.String() == id {
-			if err := updated.Compile(); err != nil {
-				return fmt.Errorf("failed to compile regexp: %w", err)
-			}
-
-			if err := updated.CheckMockResponse(); err != nil {
-				return fmt.Errorf("failed to check mock response: %w", err)
+			if err := prepare(updated); err != nil {
+				return err
 			}
 
 			// Preserve the ID and matched count
