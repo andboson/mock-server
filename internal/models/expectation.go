@@ -122,6 +122,11 @@ func (e *Expectation) Match(method, path, body string) bool {
 	return true
 }
 
+// NearMiss reports whether method and path match but the request body does not.
+func (e *Expectation) NearMiss(method, path, body string) bool {
+	return e.matchMethod(method) && e.matchPath(path) && e.Request != nil && !e.matchRequestBody(method, body)
+}
+
 func (e *Expectation) matchPath(path string) bool {
 	if e.Path == nil || *e.Path == "" || *e.Path == "*" {
 		return true

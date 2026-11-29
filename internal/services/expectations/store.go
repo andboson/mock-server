@@ -147,6 +147,24 @@ func (s *Store) FindMatch(method, path, body string) (*models.Expectation, bool)
 	return nil, false
 }
 
+// FindNearMisses returns up to limit expectations whose method and path match but whose body does not.
+func (s *Store) FindNearMisses(method, path, body string, limit int) []models.Expectation {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var out []models.Expectation
+	for _, e := range s.expectations {
+		if len(out) == limit {
+			break
+		}
+		if e.NearMiss(method, path, body) {
+			out = append(out, *e)
+		}
+	}
+
+	return out
+}
+
 // GetHistory returns requests history (in reverse order)
 func (s *Store) GetHistory(reverse bool) []models.HistoryItem {
 	s.mu.RLock()

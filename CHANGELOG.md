@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Client methods `GetHistory`, `ClearHistory`, `ClearExpectations`
 
 ### Changed
+- **Breaking:** an unmatched request now gets a plain-text `404` body (it was empty) and an `X-Mock-Server: unmatched` header, listing up to 5 near-miss expectations (method and path match, body does not) by `id`
 - `/api/history` and `DELETE /api/expectations` are now reserved API routes and can no longer be mocked
 - **Breaking:** `POST /api/expectation` and `PUT /api/expectation/{id}` reject unknown JSON fields; clients sending extra fields now get `400` naming the field
 

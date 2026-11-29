@@ -17,4 +17,4 @@ One recorded incoming request, whether or not it matched an Expectation.
 A named set of Expectations that is loaded together to set up one test situation.
 
 **Unmatched request**
-A request that no Expectation matches. It gets a 404 and is still recorded as a History entry.
+A request that no Expectation matches. It gets a 404 with an `X-Mock-Server: unmatched` header and a plain-text body (with up to 5 near misses) and is still recorded as a History entry.
