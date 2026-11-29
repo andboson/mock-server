@@ -11,6 +11,9 @@ import (
 	"github.com/google/uuid"
 )
 
+// MaxDelayMS caps DelayMS: the server deliberately has no WriteTimeout.
+const MaxDelayMS = 60000
+
 // Expectation represents a mock rule containing request matching criteria and the expected response.
 type Expectation struct {
 	ID           uuid.UUID `json:"id" yaml:"-"`
@@ -25,6 +28,7 @@ type Expectation struct {
 	StatusCode      int               `json:"status" yaml:"status"`
 	ResponseHeaders map[string]string `json:"headers" yaml:"headers"`
 	MockResponse    string            `json:"mock" yaml:"mock"`
+	DelayMS         int               `json:"delay_ms,omitempty" yaml:"delay_ms,omitempty"` // wait before responding, 0..MaxDelayMS
 
 	FileSourceOriginal string `json:"-" yaml:"-"` // internal use: original file source if loaded from file
 

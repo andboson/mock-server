@@ -42,6 +42,7 @@ Each expectation is an object with the following fields:
 - `status`: HTTP Status Code to return (e.g., 200, 404). Defaults to 200 if not specified.
 - `headers`: Map of HTTP headers to include in the response.
   - If the `headers` map is empty or omitted entirely, the server automatically uses the request's `Accept` header as the `Content-Type` in the response.
+- `delay_ms`: Optional delay in milliseconds before the response is written, to simulate a slow upstream. Range 0–60000; values outside it are rejected (`400` via the API, load error from a file). The request is recorded in the history before the delay starts.
 - `mock`: The response body string. Can start with `@` to load from a file (e.g. `@/path/to/response.json`). File references (`@...`) are only honored in the startup config; the REST API rejects them, except when re-saving an unchanged file-backed expectation.
 
 #### Example `expectations.yaml`
