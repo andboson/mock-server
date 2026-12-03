@@ -213,3 +213,18 @@ func TestServer_ServeMocks(t *testing.T) {
 		require.Equal(t, http.StatusRequestEntityTooLarge, w.Result().StatusCode)
 	})
 }
+
+func TestServer_ServeMocks_NewestWins(t *testing.T) {
+	store := expectations.NewStore()
+	for _, mock := range []string{"first", "second"} {
+		require.NoError(t, store.AddExpectation(&models.Expectation{
+			Method: strPtr("GET"), Path: strPtr("/ping"), MockResponse: mock,
+		}))
+	}
+	srv := &Server{store: store}
+	rr := httptest.NewRecorder()
+
+	srv.ServeMocks(rr, httptest.NewRequest(http.MethodGet, "/ping", nil))
+
+	require.Equal(t, "second", rr.Body.String())
+}

@@ -133,13 +133,14 @@ func (s *Store) AddHistory(item models.HistoryItem) {
 }
 
 // FindMatch searches for an expectation that matches the given method, path, and body.
+// When several match, the most recently added wins.
 // It returns the matching expectation and true if found, otherwise an empty expectation and false.
 func (s *Store) FindMatch(method, path, body string) (*models.Expectation, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	for _, e := range s.expectations {
-		if e.Match(method, path, body) {
+	for i := len(s.expectations) - 1; i >= 0; i-- {
+		if e := s.expectations[i]; e.Match(method, path, body) {
 			return e, true
 		}
 	}
@@ -147,17 +148,14 @@ func (s *Store) FindMatch(method, path, body string) (*models.Expectation, bool)
 	return nil, false
 }
 
-// FindNearMisses returns up to limit expectations whose method and path match but whose body does not.
+// FindNearMisses returns up to limit expectations whose method and path match but whose body does not, newest first.
 func (s *Store) FindNearMisses(method, path, body string, limit int) []models.Expectation {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	var out []models.Expectation
-	for _, e := range s.expectations {
-		if len(out) == limit {
-			break
-		}
-		if e.NearMiss(method, path, body) {
+	for i := len(s.expectations) - 1; i >= 0 && len(out) < limit; i-- {
+		if e := s.expectations[i]; e.NearMiss(method, path, body) {
 			out = append(out, *e)
 		}
 	}
