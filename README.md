@@ -191,6 +191,7 @@ The server provides a REST API to manage expectations dynamically.
 - `DELETE /api/expectation/{id}`: Remove an expectation.
 - `GET /api/expectations`: Get all registered expectations (includes `matched_count` for each).
 - `DELETE /api/expectations`: Remove all expectations.
+- `PUT /api/expectations`: Replace all expectations with the JSON array in the body (the format the dashboard exports). Each expectation gets a fresh ID and match count, and any `id` in the input is ignored; the new IDs are returned in input order. An empty array clears the set. Entries already in `GET /api/history` keep their old `expectation_id`, which no longer exists after a replace.
 - `GET /api/history`: Get received requests as JSON, oldest first. Each entry has `method`, `path`, `query`, `headers`, `body`, `matched`, `expectation_id` (the expectation that answered it, if any), `response` and `curl`. Capped by `HISTORY_LIMIT`.
 - `DELETE /api/history`: Clear the request history.
 

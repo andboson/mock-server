@@ -105,6 +105,20 @@ func (c *Client) ClearExpectations(ctx context.Context) error {
 	return nil
 }
 
+// ReplaceExpectations replaces all expectations on the server with the given ones.
+// It returns the new IDs, in the order of the input.
+func (c *Client) ReplaceExpectations(ctx context.Context, exps []ExpectationCreate) ([]string, error) {
+	if exps == nil {
+		exps = []ExpectationCreate{} // a nil slice would marshal to null, which the server rejects
+	}
+
+	var ids []string
+	if err := c.do(ctx, http.MethodPut, "/api/expectations", exps, &ids); err != nil {
+		return nil, fmt.Errorf("failed to replace expectations: %w", err)
+	}
+	return ids, nil
+}
+
 // do simplifies making HTTP requests and decoding responses.
 func (c *Client) do(ctx context.Context, method, path string, body interface{}, result interface{}) error {
 	req, err := c.newRequest(ctx, method, path, body)

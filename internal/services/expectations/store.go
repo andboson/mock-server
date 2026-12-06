@@ -208,6 +208,31 @@ func (s *Store) AddExpectations(expectations []models.Expectation) error {
 	return nil
 }
 
+// ReplaceExpectations atomically replaces the whole set, in the given order, with
+// fresh IDs and zero matched counts; IDs and matched counts in the input are
+// ignored. It returns the new IDs in input order, and leaves the set untouched
+// when any expectation is invalid.
+func (s *Store) ReplaceExpectations(list []models.Expectation) ([]string, error) {
+	prepared := make([]*models.Expectation, 0, len(list))
+	ids := make([]string, 0, len(list))
+	for i := range list {
+		e := list[i]
+		if err := prepare(&e); err != nil {
+			return nil, fmt.Errorf("failed to replace expectation at index %d: %w", i, err)
+		}
+		e.CreateID()
+		e.MatchedCount = 0
+		prepared = append(prepared, &e)
+		ids = append(ids, e.ID.String())
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.expectations = prepared
+
+	return ids, nil
+}
+
 // RecordMatch increments the matched count of e. Safe for concurrent use.
 func (s *Store) RecordMatch(e *models.Expectation) {
 	s.mu.Lock()

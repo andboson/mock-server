@@ -83,6 +83,31 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/Expectation'
+    put:
+      summary: Replace all expectations
+      operationId: replaceExpectations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '#/components/schemas/ExpectationCreate'
+      responses:
+        '200':
+          description: New IDs, in the order of the input
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+                  format: uuid
+        '400':
+          description: Not a JSON array (including `null`), trailing data, unknown field, invalid regex, out-of-range `delay_ms` or file-based mock response
+        '413':
+          description: Request body too large
     delete:
       summary: Remove all expectations
       operationId: clearExpectations

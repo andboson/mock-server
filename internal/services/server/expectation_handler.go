@@ -17,9 +17,13 @@ const errFileMock = "file-based mock responses cannot be set via the API"
 
 // decodeStrict decodes JSON from r into v, rejecting fields v does not have.
 func decodeStrict(r io.Reader, v any) error {
+	return newStrictDecoder(r).Decode(v)
+}
+
+func newStrictDecoder(r io.Reader) *json.Decoder {
 	dec := json.NewDecoder(r)
 	dec.DisallowUnknownFields()
-	return dec.Decode(v)
+	return dec
 }
 
 // storeErrorStatus picks the HTTP status for an error from adding or updating an expectation.
@@ -146,6 +150,48 @@ func (h *Server) GetAllExpectationsHandler(w http.ResponseWriter, _ *http.Reques
 
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(exps); err != nil {
+		log.Printf("Failed to write response: %v", err)
+	}
+}
+
+// ReplaceExpectationsHandler replaces the whole expectation set with the array in the request body.
+func (h *Server) ReplaceExpectationsHandler(w http.ResponseWriter, r *http.Request) {
+	var req []models.Expectation
+	dec := newStrictDecoder(http.MaxBytesReader(w, r.Body, maxRequestBodyBytes))
+	if err := dec.Decode(&req); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		http.Error(w, fmt.Sprintf("Invalid request body: %v", err), http.StatusBadRequest)
+		return
+	}
+	if dec.More() {
+		http.Error(w, "Invalid request body: unexpected data after the JSON array", http.StatusBadRequest)
+		return
+	}
+	if req == nil {
+		http.Error(w, "Invalid request body: expected a JSON array", http.StatusBadRequest)
+		return
+	}
+	for i := range req {
+		if strings.HasPrefix(req[i].MockResponse, "@") {
+			http.Error(w, errFileMock, http.StatusBadRequest)
+			return
+		}
+	}
+
+	ids, err := h.store.ReplaceExpectations(req)
+	if err != nil {
+		log.Printf("Failed to replace expectations: %v", err)
+		http.Error(w, fmt.Sprintf("Failed to replace expectations: %v", err), storeErrorStatus(err))
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	if err := json.NewEncoder(w).Encode(ids); err != nil {
 		log.Printf("Failed to write response: %v", err)
 	}
 }

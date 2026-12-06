@@ -9,12 +9,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/andboson/mock-server/internal/models"
 	"github.com/andboson/mock-server/internal/services/expectations"
 	"github.com/andboson/mock-server/pkg/client"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -381,4 +383,155 @@ func TestServer_GoClientPayloadsAccepted(t *testing.T) {
 	_, err = c.UpdateExpectation(context.Background(), created.ID, exp)
 	require.NoError(t, err)
 	require.Equal(t, "updated", store.DumpAvailableExpectations()[0].MockResponse)
+}
+
+func TestServer_ReplaceExpectationsHandler(t *testing.T) {
+	t.Run("Replaces the whole set and returns fresh IDs in order", func(t *testing.T) {
+		store := expectations.NewStore()
+		srv := &Server{store: store}
+
+		require.NoError(t, store.AddExpectation(&models.Expectation{
+			Method: strPtr("GET"),
+			Path:   strPtr("/old"),
+		}))
+
+		body := `[
+			{"id":"11111111-1111-1111-1111-111111111111","method":"GET","path":"/a","status":200,"mock":"a"},
+			{"method":"POST","path":"/b","status":201,"mock":"b"}
+		]`
+		req := httptest.NewRequest(http.MethodPut, "/api/expectations", bytes.NewBufferString(body))
+		w := httptest.NewRecorder()
+
+		srv.ReplaceExpectationsHandler(w, req)
+
+		resp := w.Result()
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		var ids []string
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&ids))
+		require.Len(t, ids, 2)
+		require.NotContains(t, ids, "11111111-1111-1111-1111-111111111111")
+
+		stored := store.DumpAvailableExpectations()
+		require.Len(t, stored, 2)
+		require.NotEqual(t, uuid.Nil, stored[0].ID)
+		require.NotEqual(t, uuid.Nil, stored[1].ID)
+		require.Equal(t, "/a", *stored[0].Path)
+		require.Equal(t, "/b", *stored[1].Path)
+		require.Equal(t, ids[0], stored[0].ID.String())
+		require.Equal(t, ids[1], stored[1].ID.String())
+		require.Zero(t, stored[0].MatchedCount)
+	})
+
+	t.Run("Invalid element leaves the set untouched", func(t *testing.T) {
+		cases := []struct {
+			name string
+			body string
+		}{
+			{"invalid path regex", `[{"method":"GET","path":"/[","mock":"ok"}]`},
+			{"unknown field", `[{"method":"GET","path":"/ok","mock":"ok","bogus":1}]`},
+			{"file mock reference", `[{"method":"GET","path":"/ok","mock":"@/etc/hostname"}]`},
+			{"delay out of range", `[{"method":"GET","path":"/ok","mock":"ok","delay_ms":60001}]`},
+			{"malformed JSON", `[{"method":`},
+			{"object instead of array", `{"method":"GET","path":"/ok"}`},
+			{"null body", `null`},
+			{"trailing data", `[] garbage`},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				store := expectations.NewStore()
+				srv := &Server{store: store}
+				require.NoError(t, store.AddExpectation(&models.Expectation{
+					Method: strPtr("GET"),
+					Path:   strPtr("/old"),
+				}))
+
+				req := httptest.NewRequest(http.MethodPut, "/api/expectations", bytes.NewBufferString(tc.body))
+				w := httptest.NewRecorder()
+				srv.ReplaceExpectationsHandler(w, req)
+
+				resp := w.Result()
+				defer func() { _ = resp.Body.Close() }()
+				require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+
+				stored := store.DumpAvailableExpectations()
+				require.Len(t, stored, 1)
+				require.Equal(t, "/old", *stored[0].Path)
+			})
+		}
+	})
+
+	t.Run("Empty array empties the set", func(t *testing.T) {
+		store := expectations.NewStore()
+		srv := &Server{store: store}
+		require.NoError(t, store.AddExpectation(&models.Expectation{
+			Method: strPtr("GET"),
+			Path:   strPtr("/old"),
+		}))
+
+		req := httptest.NewRequest(http.MethodPut, "/api/expectations", bytes.NewBufferString("[]"))
+		w := httptest.NewRecorder()
+		srv.ReplaceExpectationsHandler(w, req)
+
+		resp := w.Result()
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		var ids []string
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&ids))
+		require.Empty(t, ids)
+		require.Empty(t, store.DumpAvailableExpectations())
+	})
+
+	t.Run("File-based expectations do not survive the replace", func(t *testing.T) {
+		store := expectations.NewStore()
+		srv := &Server{store: store}
+
+		mockFile := filepath.Join(t.TempDir(), "mock.txt")
+		require.NoError(t, os.WriteFile(mockFile, []byte("from-file"), 0o600))
+		require.NoError(t, store.AddExpectation(&models.Expectation{
+			Method:       strPtr("GET"),
+			Path:         strPtr("/file"),
+			MockResponse: "@" + mockFile,
+		}))
+
+		body := `[{"method":"GET","path":"/api","status":200,"mock":"ok"}]`
+		req := httptest.NewRequest(http.MethodPut, "/api/expectations", bytes.NewBufferString(body))
+		w := httptest.NewRecorder()
+		srv.ReplaceExpectationsHandler(w, req)
+
+		resp := w.Result()
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		stored := store.DumpAvailableExpectations()
+		require.Len(t, stored, 1)
+		require.Equal(t, "/api", *stored[0].Path)
+		require.Equal(t, "ok", stored[0].MockResponse)
+		require.Empty(t, stored[0].FileSourceOriginal)
+	})
+
+	t.Run("Body too large leaves the set untouched", func(t *testing.T) {
+		store := expectations.NewStore()
+		srv := &Server{store: store}
+		require.NoError(t, store.AddExpectation(&models.Expectation{
+			Method: strPtr("GET"),
+			Path:   strPtr("/old"),
+		}))
+
+		// Whitespace is valid JSON, so the decoder keeps reading until it hits the cap.
+		body := "[" + strings.Repeat(" ", maxRequestBodyBytes) + "]"
+		req := httptest.NewRequest(http.MethodPut, "/api/expectations", bytes.NewBufferString(body))
+		w := httptest.NewRecorder()
+		srv.ReplaceExpectationsHandler(w, req)
+
+		resp := w.Result()
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusRequestEntityTooLarge, resp.StatusCode)
+
+		stored := store.DumpAvailableExpectations()
+		require.Len(t, stored, 1)
+		require.Equal(t, "/old", *stored[0].Path)
+	})
 }
