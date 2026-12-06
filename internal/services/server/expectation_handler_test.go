@@ -435,6 +435,8 @@ func TestServer_ReplaceExpectationsHandler(t *testing.T) {
 			{"unknown field", `[{"method":"GET","path":"/ok","mock":"ok","bogus":1}]`},
 			{"file mock reference", `[{"method":"GET","path":"/ok","mock":"@/etc/hostname"}]`},
 			{"delay out of range", `[{"method":"GET","path":"/ok","mock":"ok","delay_ms":60001}]`},
+			{"times zero", `[{"method":"GET","path":"/ok","mock":"ok","times":0}]`},
+			{"times negative", `[{"method":"GET","path":"/ok","mock":"ok","times":-1}]`},
 			{"malformed JSON", `[{"method":`},
 			{"object instead of array", `{"method":"GET","path":"/ok"}`},
 			{"null body", `null`},
@@ -588,4 +590,85 @@ func TestServer_ExpectationName(t *testing.T) {
 	replaced := store.DumpAvailableExpectations()
 	require.Len(t, replaced, 1)
 	require.Equal(t, "replaced", replaced[0].Name)
+}
+
+func TestServer_TimesValidation(t *testing.T) {
+	for _, payload := range []string{
+		`{"method":"GET","path":"/t","mock":"ok","times":0}`,
+		`{"method":"GET","path":"/t","mock":"ok","times":-1}`,
+	} {
+		store := expectations.NewStore()
+		srv := &Server{store: store}
+		requireBadRequest(t, postExpectation(srv, payload), "times must be at least 1")
+		require.Empty(t, store.DumpAvailableExpectations())
+	}
+}
+
+func TestServer_MatchedCountNotAcceptedOnCreate(t *testing.T) {
+	store := expectations.NewStore()
+	srv := &Server{store: store}
+
+	// The listing carries matched_count so an export can be reposted as-is,
+	// but a freshly created expectation always starts at zero.
+	created := postExpectation(srv, `{"method":"GET","path":"/t","status":200,"mock":"ok","matched_count":5}`)
+	defer func() { _ = created.Body.Close() }()
+	require.Equal(t, http.StatusCreated, created.StatusCode)
+	require.Zero(t, store.DumpAvailableExpectations()[0].MatchedCount)
+}
+
+func TestServer_ExpectationTimes(t *testing.T) {
+	store := expectations.NewStore()
+	srv := &Server{store: store}
+
+	created := postExpectation(srv, `{"method":"GET","path":"/t","status":200,"mock":"ok"}`)
+	defer func() { _ = created.Body.Close() }()
+	require.Equal(t, http.StatusCreated, created.StatusCode)
+
+	limited := postExpectation(srv, `{"method":"GET","path":"/t","status":500,"mock":"boom","times":1}`)
+	defer func() { _ = limited.Body.Close() }()
+	require.Equal(t, http.StatusCreated, limited.StatusCode)
+
+	// The capped expectation answers first.
+	rr := httptest.NewRecorder()
+	srv.ServeMocks(rr, httptest.NewRequest(http.MethodGet, "/t", nil))
+	require.Equal(t, http.StatusInternalServerError, rr.Result().StatusCode)
+	require.Equal(t, "boom", rr.Body.String())
+
+	// Both stay listed, each with its matched count; the cap is visible too.
+	w := httptest.NewRecorder()
+	srv.GetAllExpectationsHandler(w, httptest.NewRequest(http.MethodGet, "/api/expectations", nil))
+	var raw []map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	require.Len(t, raw, 2)
+	require.EqualValues(t, 0, raw[0]["matched_count"])
+	require.EqualValues(t, 1, raw[1]["matched_count"])
+	require.EqualValues(t, 1, raw[1]["times"])
+	require.NotContains(t, raw[0], "times")
+}
+
+func TestServer_ReplaceExpectationsRestartsTimes(t *testing.T) {
+	store := expectations.NewStore()
+	srv := &Server{store: store}
+
+	created := postExpectation(srv, `{"method":"GET","path":"/t","status":500,"mock":"boom","times":1}`)
+	defer func() { _ = created.Body.Close() }()
+	require.Equal(t, http.StatusCreated, created.StatusCode)
+
+	rr := httptest.NewRecorder()
+	srv.ServeMocks(rr, httptest.NewRequest(http.MethodGet, "/t", nil))
+	require.Equal(t, http.StatusInternalServerError, rr.Result().StatusCode)
+
+	rr = httptest.NewRecorder()
+	srv.ServeMocks(rr, httptest.NewRequest(http.MethodGet, "/t", nil))
+	require.Equal(t, http.StatusNotFound, rr.Result().StatusCode)
+
+	req := httptest.NewRequest(http.MethodPut, "/api/expectations", bytes.NewBufferString(`[{"method":"GET","path":"/t","status":500,"mock":"boom","times":1}]`))
+	w := httptest.NewRecorder()
+	srv.ReplaceExpectationsHandler(w, req)
+	require.Equal(t, http.StatusOK, w.Result().StatusCode)
+
+	rr = httptest.NewRecorder()
+	srv.ServeMocks(rr, httptest.NewRequest(http.MethodGet, "/t", nil))
+	require.Equal(t, http.StatusInternalServerError, rr.Result().StatusCode)
+	require.Equal(t, "boom", rr.Body.String())
 }

@@ -18,7 +18,8 @@ const MaxDelayMS = 60000
 type Expectation struct {
 	ID           uuid.UUID `json:"id" yaml:"-"`
 	Name         string    `json:"name,omitempty" yaml:"name,omitempty"` // display only; never used for matching
-	MatchedCount int       `json:"-" yaml:"-"`
+	MatchedCount int       `json:"matched_count" yaml:"-"`
+	Times        *int      `json:"times,omitempty" yaml:"times,omitempty"` // match at most this many requests; nil means unlimited
 
 	// Request matching criteria
 	Method  *string `json:"method,omitempty" yaml:"method,omitempty"`

@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `PUT /api/expectations` atomically replaces the whole expectation set with the JSON array in the body (the dashboard export format), returning the new IDs in input order
 - Client methods `GetHistory`, `ClearHistory`, `ClearExpectations`, `ReplaceExpectations`
 - Optional display-only `name` on an expectation, shown in `GET /api/expectations`, matched history entries (`expectation_name`), the dashboard, exports and the 404 near-miss list
+- Optional `times` on an expectation caps how many requests it matches; once exhausted the lookup skips it and falls through to the next match, exhausted expectations stay listed in `GET /api/expectations` with their `matched_count`, and values below 1 are rejected with `400`
 
 ### Changed
 - **Breaking:** when several expectations match, the newest one wins (it was the first); config-loaded expectations count in load order, and the 404 near-miss list is now newest first

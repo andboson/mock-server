@@ -35,6 +35,10 @@ func prepare(e *models.Expectation) error {
 		return fmt.Errorf("%w: delay_ms must be between 0 and %d", ErrInvalidExpectation, models.MaxDelayMS)
 	}
 
+	if e.Times != nil && *e.Times < 1 {
+		return fmt.Errorf("%w: times must be at least 1", ErrInvalidExpectation)
+	}
+
 	if err := e.Compile(); err != nil {
 		return fmt.Errorf("%w: failed to compile regexp: %w", ErrInvalidExpectation, err)
 	}
@@ -56,6 +60,7 @@ func (s *Store) AddExpectation(e *models.Expectation) error {
 	}
 
 	e.CreateID()
+	e.MatchedCount = 0 // the request body may carry matched_count; a new expectation starts at zero
 
 	s.expectations = append(s.expectations, e)
 
@@ -133,14 +138,19 @@ func (s *Store) AddHistory(item models.HistoryItem) {
 }
 
 // FindMatch searches for an expectation that matches the given method, path, and body.
-// When several match, the most recently added wins.
+// When several match, the most recently added wins; expectations that reached
+// their times cap are skipped.
 // It returns the matching expectation and true if found, otherwise an empty expectation and false.
 func (s *Store) FindMatch(method, path, body string) (*models.Expectation, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	for i := len(s.expectations) - 1; i >= 0; i-- {
-		if e := s.expectations[i]; e.Match(method, path, body) {
+		e := s.expectations[i]
+		if e.Times != nil && e.MatchedCount >= *e.Times {
+			continue
+		}
+		if e.Match(method, path, body) {
 			return e, true
 		}
 	}

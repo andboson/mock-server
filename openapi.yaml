@@ -28,7 +28,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ExpectationId'
         '400':
-          description: Invalid JSON, unknown field, invalid regex or file-based mock response
+          description: Invalid JSON, unknown field, invalid regex, `times` below 1 or file-based mock response
         '500':
           description: Internal server error
   /api/expectation/{id}:
@@ -105,7 +105,7 @@ paths:
                   type: string
                   format: uuid
         '400':
-          description: Not a JSON array (including `null`), trailing data, unknown field, invalid regex, out-of-range `delay_ms` or file-based mock response
+          description: Not a JSON array (including `null`), trailing data, unknown field, invalid regex, out-of-range `delay_ms`, `times` below 1 or file-based mock response
         '413':
           description: Request body too large
     delete:
@@ -146,6 +146,11 @@ components:
           description: Optional display-only label; never used for matching, duplicates allowed
         matched_count:
           type: integer
+          description: How many requests matched this expectation so far
+        times:
+          type: integer
+          minimum: 1
+          description: Match at most this many requests, then the lookup falls through to the next match; absent means unlimited
         method:
           type: string
         path:
@@ -203,6 +208,10 @@ components:
         mock:
           type: string
           description: Response body or @filename
+        times:
+          type: integer
+          minimum: 1
+          description: Match at most this many requests, then the lookup falls through to the next match; absent means unlimited
     ExpectationId:
       type: object
       properties:
