@@ -65,6 +65,10 @@
         <form id="expectationForm">
             <input type="hidden" id="expectationId" value="">
             <div class="form-section">
+                <div class="form-group">
+                    <label for="name">Name (optional, display only)</label>
+                    <input type="text" class="form-control" id="name" name="name" placeholder="e.g., charge-declined">
+                </div>
                 <label>Request Matching Criteria</label>
                 <div class="form-group">
                     <label for="method">Method (optional)</label>
@@ -162,8 +166,6 @@ $(document).ready(function() {
     // Use the global showFlash and loadExpectations functions
     var showFlash = window.showFlash;
     var loadExpectations = window.loadExpectations;
-    // Name of the expectation being edited, kept so saving an edit does not drop it (the form has no name input).
-    var editingExpectationName = '';
 
     // Show/hide add expectation form
     $('#addExpectationBtn').click(function() {
@@ -223,8 +225,8 @@ $(document).ready(function() {
             var exp = data[i];
             yaml += '- ';
             if (exp.name) {
-                var nameValue = exp.name.replace(/\n/g, '\\n').replace(/"/g, '\\"');
-                yaml += 'name: "' + nameValue + '"\n  ';
+                // a JSON string is a valid YAML double-quoted scalar
+                yaml += 'name: ' + JSON.stringify(exp.name) + '\n  ';
             }
             if (exp.method) {
                 yaml += 'method: ' + exp.method + '\n  ';
@@ -288,7 +290,6 @@ $(document).ready(function() {
         $('#expectationForm')[0].reset();
         $('#headers').val('{}');
         $('#expectationId').val('');
-        editingExpectationName = '';
     }
 
     // Handle form submission
@@ -298,6 +299,11 @@ $(document).ready(function() {
         var formData = {
             status: parseInt($('#status').val())
         };
+
+        var name = $('#name').val();
+        if (name) {
+            formData.name = name;
+        }
 
         var method = $('#method').val();
         if (method) {
@@ -334,10 +340,6 @@ $(document).ready(function() {
         var url = isEdit ? '/api/expectation/' + expectationId : '/api/expectation';
         var httpMethod = isEdit ? 'PUT' : 'POST';
         var successMessage = isEdit ? 'Expectation updated successfully!' : 'Expectation added successfully!';
-
-        if (isEdit && editingExpectationName) {
-            formData.name = editingExpectationName;
-        }
 
         $.ajax({
             url: url,
@@ -427,7 +429,7 @@ $(document).ready(function() {
 
             // Populate the form
             $('#expectationId').val(expectation.id);
-            editingExpectationName = expectation.name || '';
+            $('#name').val(expectation.name || '');
             $('#method').val(expectation.method || '');
             $('#path').val(expectation.path || '');
             $('#request').val(expectation.request || '');

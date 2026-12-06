@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/andboson/mock-server/internal/models"
 )
@@ -84,7 +85,7 @@ func (h *Server) ServeMocks(w http.ResponseWriter, r *http.Request) {
 			_, _ = fmt.Fprintln(w, "near misses (method and path match, body does not):")
 			for _, m := range misses {
 				if m.Name != "" {
-					_, _ = fmt.Fprintf(w, "- id: %s (name: %s)\n", m.ID, strings.ReplaceAll(m.Name, "\n", " "))
+					_, _ = fmt.Fprintf(w, "- id: %s (name: %s)\n", m.ID, sanitizeName(m.Name))
 				} else {
 					_, _ = fmt.Fprintf(w, "- id: %s\n", m.ID)
 				}
@@ -127,4 +128,14 @@ func (h *Server) ServeMocks(w http.ResponseWriter, r *http.Request) {
 	if _, err := w.Write([]byte(exp.MockResponse)); err != nil {
 		log.Printf("Failed to write response: %v", err)
 	}
+}
+
+// sanitizeName turns control characters into spaces so a name stays on one line.
+func sanitizeName(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
 }

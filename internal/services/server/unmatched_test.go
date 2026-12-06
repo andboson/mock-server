@@ -89,3 +89,15 @@ func TestServer_Unmatched_NearMissNames(t *testing.T) {
 	assert.Contains(t, body, "- id: "+named.ID.String()+" (name: charge-declined)\n")
 	assert.Contains(t, body, "- id: "+unnamed.ID.String()+"\n")
 }
+
+func TestServer_Unmatched_NearMissNameControlChars(t *testing.T) {
+	store := expectations.NewStore()
+	require.NoError(t, store.AddExpectation(&models.Expectation{Method: strPtr("POST"), Path: strPtr("/v1/charges"), Request: strPtr("x"), StatusCode: 200, Name: "a\r- id: fake\nb"}))
+
+	srv := &Server{store: store}
+	rr := httptest.NewRecorder()
+	srv.ServeMocks(rr, httptest.NewRequest(http.MethodPost, "/v1/charges", strings.NewReader("nope")))
+
+	assert.NotContains(t, rr.Body.String(), "\r")
+	assert.Contains(t, rr.Body.String(), "(name: a - id: fake b)\n")
+}
