@@ -228,3 +228,38 @@ func TestServer_ServeMocks_NewestWins(t *testing.T) {
 
 	require.Equal(t, "second", rr.Body.String())
 }
+
+func TestServer_ServeMocks_TimesStacking(t *testing.T) {
+	store := expectations.NewStore()
+	require.NoError(t, store.AddExpectation(&models.Expectation{
+		Method: new("GET"), Path: new("/flaky"), StatusCode: http.StatusOK, MockResponse: "ok",
+	}))
+	require.NoError(t, store.AddExpectation(&models.Expectation{
+		Method: new("GET"), Path: new("/flaky"), StatusCode: http.StatusInternalServerError, MockResponse: "boom", Times: new(2),
+	}))
+	srv := &Server{store: store}
+
+	for _, want := range []int{http.StatusInternalServerError, http.StatusInternalServerError, http.StatusOK, http.StatusOK} {
+		rr := httptest.NewRecorder()
+		srv.ServeMocks(rr, httptest.NewRequest(http.MethodGet, "/flaky", nil))
+		require.Equal(t, want, rr.Result().StatusCode)
+	}
+}
+
+func TestServer_ServeMocks_TimesFallthroughToUnmatched(t *testing.T) {
+	store := expectations.NewStore()
+	require.NoError(t, store.AddExpectation(&models.Expectation{
+		Method: new("GET"), Path: new("/once"), MockResponse: "ok", Times: new(1),
+	}))
+	srv := &Server{store: store}
+
+	rr := httptest.NewRecorder()
+	srv.ServeMocks(rr, httptest.NewRequest(http.MethodGet, "/once", nil))
+	require.Equal(t, http.StatusOK, rr.Result().StatusCode)
+	require.Equal(t, "ok", rr.Body.String())
+
+	rr = httptest.NewRecorder()
+	srv.ServeMocks(rr, httptest.NewRequest(http.MethodGet, "/once", nil))
+	require.Equal(t, http.StatusNotFound, rr.Result().StatusCode)
+	require.Equal(t, "unmatched", rr.Header().Get("X-Mock-Server"))
+}

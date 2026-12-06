@@ -71,6 +71,32 @@ func TestLoadExpectationsFromFile_YAMLName(t *testing.T) {
 	require.Equal(t, "charge-declined", c.Expectations()[0].Name)
 }
 
+func TestLoadExpectationsFromFile_Times(t *testing.T) {
+	t.Run("yaml", func(t *testing.T) {
+		yamlFile := filepath.Join(t.TempDir(), "expectations.yaml")
+		yamlData := "- method: GET\n  path: /limited\n  status: 500\n  mock: boom\n  times: 2\n"
+		require.NoError(t, os.WriteFile(yamlFile, []byte(yamlData), 0o644))
+
+		c := &Config{}
+		require.NoError(t, c.LoadExpectationsFromFile(yamlFile))
+		require.Len(t, c.Expectations(), 1)
+		require.NotNil(t, c.Expectations()[0].Times)
+		require.Equal(t, 2, *c.Expectations()[0].Times)
+	})
+
+	t.Run("json", func(t *testing.T) {
+		jsonFile := filepath.Join(t.TempDir(), "expectations.json")
+		jsonData := `[{"method":"GET","path":"/limited","status":500,"mock":"boom","times":2}]`
+		require.NoError(t, os.WriteFile(jsonFile, []byte(jsonData), 0o644))
+
+		c := &Config{}
+		require.NoError(t, c.LoadExpectationsFromFile(jsonFile))
+		require.Len(t, c.Expectations(), 1)
+		require.NotNil(t, c.Expectations()[0].Times)
+		require.Equal(t, 2, *c.Expectations()[0].Times)
+	})
+}
+
 func TestNewConfig_Env(t *testing.T) {
 	// Setup ENV
 	jsonData := `[{"method": "DELETE", "path": "/env", "status": 204}]`

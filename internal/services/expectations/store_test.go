@@ -64,6 +64,33 @@ func TestStore_AddExpectation(t *testing.T) {
 			},
 			wantErr: true,
 		},
+		{
+			name: "Valid times cap",
+			expectation: models.Expectation{
+				Method: new("GET"),
+				Path:   new("/limited"),
+				Times:  new(2),
+			},
+			wantErr: false,
+		},
+		{
+			name: "Zero times",
+			expectation: models.Expectation{
+				Method: new("GET"),
+				Path:   new("/zero-times"),
+				Times:  new(0),
+			},
+			wantErr: true,
+		},
+		{
+			name: "Negative times",
+			expectation: models.Expectation{
+				Method: new("GET"),
+				Path:   new("/negative-times"),
+				Times:  new(-1),
+			},
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -404,6 +431,114 @@ func TestStore_FindMatch_NewestWins(t *testing.T) {
 	got, ok = s.FindMatch("GET", "/api/users", "")
 	require.True(t, ok)
 	require.Equal(t, "specific", got.MockResponse)
+}
+
+func TestStore_FindMatch_Times(t *testing.T) {
+	t.Run("Exhausted expectation falls through to the next newest", func(t *testing.T) {
+		s := NewStore()
+		require.NoError(t, s.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/x"), MockResponse: "ok"}))
+		require.NoError(t, s.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/x"), MockResponse: "boom", Times: new(2)}))
+
+		for range 2 {
+			got, ok := s.FindMatch("GET", "/x", "")
+			require.True(t, ok)
+			require.Equal(t, "boom", got.MockResponse)
+			s.RecordMatch(got)
+		}
+
+		got, ok := s.FindMatch("GET", "/x", "")
+		require.True(t, ok)
+		require.Equal(t, "ok", got.MockResponse)
+	})
+
+	t.Run("Exhausted without a lower match finds nothing", func(t *testing.T) {
+		s := NewStore()
+		require.NoError(t, s.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/x"), Times: new(1)}))
+
+		got, ok := s.FindMatch("GET", "/x", "")
+		require.True(t, ok)
+		s.RecordMatch(got)
+
+		_, ok = s.FindMatch("GET", "/x", "")
+		require.False(t, ok)
+	})
+
+	t.Run("Nil times matches indefinitely", func(t *testing.T) {
+		s := NewStore()
+		require.NoError(t, s.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/x")}))
+
+		for range 5 {
+			got, ok := s.FindMatch("GET", "/x", "")
+			require.True(t, ok)
+			s.RecordMatch(got)
+		}
+	})
+
+	t.Run("Exhausted expectation stays listed with its count", func(t *testing.T) {
+		s := NewStore()
+		require.NoError(t, s.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/x"), Times: new(1)}))
+
+		got, ok := s.FindMatch("GET", "/x", "")
+		require.True(t, ok)
+		s.RecordMatch(got)
+
+		listed := s.DumpAvailableExpectations()
+		require.Len(t, listed, 1)
+		require.Equal(t, 1, listed[0].MatchedCount)
+	})
+}
+
+func TestStore_UpdateExpectation_TimesRaiseReEnables(t *testing.T) {
+	s := NewStore()
+	require.NoError(t, s.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/x"), Times: new(1)}))
+
+	got, ok := s.FindMatch("GET", "/x", "")
+	require.True(t, ok)
+	s.RecordMatch(got)
+
+	_, ok = s.FindMatch("GET", "/x", "")
+	require.False(t, ok)
+
+	// the update keeps the matched count, so the raised cap allows one more match
+	require.NoError(t, s.UpdateExpectation(got.ID.String(), &models.Expectation{
+		Method: new("GET"), Path: new("/x"), Times: new(2),
+	}))
+
+	got, ok = s.FindMatch("GET", "/x", "")
+	require.True(t, ok)
+	s.RecordMatch(got)
+
+	_, ok = s.FindMatch("GET", "/x", "")
+	require.False(t, ok)
+}
+
+func TestStore_ReplaceExpectations_TimesRestarts(t *testing.T) {
+	s := NewStore()
+	require.NoError(t, s.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/x"), Times: new(1)}))
+
+	got, ok := s.FindMatch("GET", "/x", "")
+	require.True(t, ok)
+	s.RecordMatch(got)
+
+	_, ok = s.FindMatch("GET", "/x", "")
+	require.False(t, ok)
+
+	_, err := s.ReplaceExpectations([]models.Expectation{
+		{Method: new("GET"), Path: new("/x"), Times: new(1)},
+	})
+	require.NoError(t, err)
+
+	_, ok = s.FindMatch("GET", "/x", "")
+	require.True(t, ok) // the fresh set starts the cap from zero again
+}
+
+func TestStore_AddExpectations_InvalidTimes(t *testing.T) {
+	s := NewStore()
+	err := s.AddExpectations([]models.Expectation{
+		{Method: new("GET"), Path: new("/x"), Times: new(0)},
+	})
+	require.ErrorIs(t, err, ErrInvalidExpectation)
+	require.Empty(t, s.DumpAvailableExpectations())
 }
 
 func TestStore_FindNearMisses_NewestFirst(t *testing.T) {
