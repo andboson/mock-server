@@ -15,13 +15,14 @@ import (
 
 type HistoryItem struct {
 	http.Request
-	BodyOriginal  string
-	BodyMock      string
-	Dump          string
-	CurlCommand   string
-	MockMatched   bool
-	ExpectationID string
-	Date          time.Time
+	BodyOriginal    string
+	BodyMock        string
+	Dump            string
+	CurlCommand     string
+	MockMatched     bool
+	ExpectationID   string
+	ExpectationName string // name of the matched Expectation, display only
+	Date            time.Time
 }
 
 func (hi *HistoryItem) String() string {
@@ -100,29 +101,31 @@ func (h *History) AddItem(item HistoryItem) {
 
 // HistoryEntry is the JSON view of a HistoryItem.
 type HistoryEntry struct {
-	Date          time.Time           `json:"date"`
-	Method        string              `json:"method"`
-	Path          string              `json:"path"`
-	Query         string              `json:"query,omitempty"`
-	Headers       map[string][]string `json:"headers"`
-	Body          string              `json:"body"`
-	Matched       bool                `json:"matched"`
-	ExpectationID string              `json:"expectation_id,omitempty"`
-	Response      string              `json:"response,omitempty"`
-	Curl          string              `json:"curl"`
+	Date            time.Time           `json:"date"`
+	Method          string              `json:"method"`
+	Path            string              `json:"path"`
+	Query           string              `json:"query,omitempty"`
+	Headers         map[string][]string `json:"headers"`
+	Body            string              `json:"body"`
+	Matched         bool                `json:"matched"`
+	ExpectationID   string              `json:"expectation_id,omitempty"`
+	ExpectationName string              `json:"expectation_name,omitempty"`
+	Response        string              `json:"response,omitempty"`
+	Curl            string              `json:"curl"`
 }
 
 // Entry converts the item to its JSON view.
 func (hi *HistoryItem) Entry() HistoryEntry {
 	e := HistoryEntry{
-		Date:          hi.Date,
-		Method:        hi.Method,
-		Headers:       map[string][]string{},
-		Body:          hi.BodyOriginal,
-		Matched:       hi.MockMatched,
-		ExpectationID: hi.ExpectationID,
-		Response:      hi.BodyMock,
-		Curl:          hi.CurlCommand,
+		Date:            hi.Date,
+		Method:          hi.Method,
+		Headers:         map[string][]string{},
+		Body:            hi.BodyOriginal,
+		Matched:         hi.MockMatched,
+		ExpectationID:   hi.ExpectationID,
+		ExpectationName: hi.ExpectationName,
+		Response:        hi.BodyMock,
+		Curl:            hi.CurlCommand,
 	}
 	if hi.URL != nil {
 		e.Path = hi.URL.Path

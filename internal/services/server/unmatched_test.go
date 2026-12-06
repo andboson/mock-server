@@ -73,3 +73,19 @@ func TestServer_Unmatched_NoNearMissSection(t *testing.T) {
 
 	assert.NotContains(t, rr.Body.String(), "near misses")
 }
+
+func TestServer_Unmatched_NearMissNames(t *testing.T) {
+	store := expectations.NewStore()
+	named := &models.Expectation{Method: strPtr("POST"), Path: strPtr("/v1/charges"), Request: strPtr("secret-.*"), StatusCode: 200, Name: "charge-declined"}
+	require.NoError(t, store.AddExpectation(named))
+	unnamed := &models.Expectation{Method: strPtr("POST"), Path: strPtr("/v1/charges"), Request: strPtr("other-.*"), StatusCode: 200}
+	require.NoError(t, store.AddExpectation(unnamed))
+
+	srv := &Server{store: store}
+	rr := httptest.NewRecorder()
+	srv.ServeMocks(rr, httptest.NewRequest(http.MethodPost, "/v1/charges", strings.NewReader("nope")))
+
+	body := rr.Body.String()
+	assert.Contains(t, body, "- id: "+named.ID.String()+" (name: charge-declined)\n")
+	assert.Contains(t, body, "- id: "+unnamed.ID.String()+"\n")
+}

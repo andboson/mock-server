@@ -61,6 +61,17 @@ func TestServer_Handler_Index(t *testing.T) {
 	assert.NotEmpty(t, rr.Body.String())
 }
 
+func TestServer_ExpectationsUI_ShowsName(t *testing.T) {
+	srv, store := newTestServer(t)
+	require.NoError(t, store.AddExpectation(&models.Expectation{
+		Method: strPtr("GET"), Path: strPtr("/named"), Name: "charge-declined", MockResponse: "ok",
+	}))
+
+	w := do(srv, http.MethodGet, "/expectations-ui", "")
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Contains(t, w.Body.String(), "charge-declined")
+}
+
 func TestServer_Handler_ServeMocks(t *testing.T) {
 	tpls, err := templates.NewTemplates()
 	require.NoError(t, err)

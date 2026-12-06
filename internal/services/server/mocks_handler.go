@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/andboson/mock-server/internal/models"
@@ -68,6 +69,7 @@ func (h *Server) ServeMocks(w http.ResponseWriter, r *http.Request) {
 		if found {
 			histItem.BodyMock = exp.MockResponse
 			histItem.ExpectationID = exp.ID.String()
+			histItem.ExpectationName = exp.Name
 		}
 		h.store.AddHistory(*histItem)
 	}
@@ -81,7 +83,11 @@ func (h *Server) ServeMocks(w http.ResponseWriter, r *http.Request) {
 		if misses := h.store.FindNearMisses(r.Method, r.URL.Path, bodyStr, maxNearMisses); len(misses) > 0 {
 			_, _ = fmt.Fprintln(w, "near misses (method and path match, body does not):")
 			for _, m := range misses {
-				_, _ = fmt.Fprintf(w, "- id: %s\n", m.ID)
+				if m.Name != "" {
+					_, _ = fmt.Fprintf(w, "- id: %s (name: %s)\n", m.ID, strings.ReplaceAll(m.Name, "\n", " "))
+				} else {
+					_, _ = fmt.Fprintf(w, "- id: %s\n", m.ID)
+				}
 			}
 		}
 

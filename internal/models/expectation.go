@@ -17,6 +17,7 @@ const MaxDelayMS = 60000
 // Expectation represents a mock rule containing request matching criteria and the expected response.
 type Expectation struct {
 	ID           uuid.UUID `json:"id" yaml:"-"`
+	Name         string    `json:"name,omitempty" yaml:"name,omitempty"` // display only; never used for matching
 	MatchedCount int       `json:"-" yaml:"-"`
 
 	// Request matching criteria

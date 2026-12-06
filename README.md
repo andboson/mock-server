@@ -35,6 +35,7 @@ Request bodies over 10 MiB are rejected with `413`.
 
 Each expectation is an object with the following fields:
 
+- `name`: Optional display-only label (e.g., "charge-declined"). Shown in listings, history, the dashboard and exports; never used for matching, and duplicates are allowed.
 - `method`: HTTP Method (e.g., "POST", "GET"). Leave empty or omit to match any method.
 - `path`: URL path to match. Supports Regex (e.g., `^/api/v1/user/\d+$`). Use `*` or leave empty to match any path.
 - `request`: Regex to match against the request body. If empty or `*`, matches any body.
@@ -51,7 +52,7 @@ When several expectations match a request, the **newest** one wins. Expectations
 
 #### Unmatched requests
 
-A request no expectation matches gets `404` with the header `X-Mock-Server: unmatched` and a plain-text body, e.g. `mock-server: no expectation matched POST /v1/charges`. If some expectations match the method and path but not the body, up to 5 of them (newest first) are listed by `id` (their regex is not shown). The request is still recorded in the history.
+A request no expectation matches gets `404` with the header `X-Mock-Server: unmatched` and a plain-text body, e.g. `mock-server: no expectation matched POST /v1/charges`. If some expectations match the method and path but not the body, up to 5 of them (newest first) are listed by `id`, with their `name` when they have one (their regex is not shown). The request is still recorded in the history.
 
 #### Example `expectations.yaml`
 
@@ -192,7 +193,7 @@ The server provides a REST API to manage expectations dynamically.
 - `GET /api/expectations`: Get all registered expectations (includes `matched_count` for each).
 - `DELETE /api/expectations`: Remove all expectations.
 - `PUT /api/expectations`: Replace all expectations with the JSON array in the body (the format the dashboard exports). Each expectation gets a fresh ID and match count, and any `id` in the input is ignored; the new IDs are returned in input order. An empty array clears the set. Entries already in `GET /api/history` keep their old `expectation_id`, which no longer exists after a replace.
-- `GET /api/history`: Get received requests as JSON, oldest first. Each entry has `method`, `path`, `query`, `headers`, `body`, `matched`, `expectation_id` (the expectation that answered it, if any), `response` and `curl`. Capped by `HISTORY_LIMIT`.
+- `GET /api/history`: Get received requests as JSON, oldest first. Each entry has `method`, `path`, `query`, `headers`, `body`, `matched`, `expectation_id` and `expectation_name` (the expectation that answered it, if any), `response` and `curl`. Capped by `HISTORY_LIMIT`.
 - `DELETE /api/history`: Clear the request history.
 
 Paths under `/api/expectation`, `/api/expectations` and `/api/history` are reserved for this API and can't be mocked.

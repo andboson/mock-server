@@ -161,6 +161,30 @@ func Test_Client_History(t *testing.T) {
 	require.NoError(t, c.ClearHistory(context.Background()))
 }
 
+func Test_Client_NameFieldsDecoded(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		switch r.URL.Path {
+		case "/api/expectations":
+			_, _ = w.Write([]byte(`[{"id":"1","name":"charge-declined","method":"GET","status":200,"mock":"ok"}]`))
+		case "/api/history":
+			_, _ = w.Write([]byte(`[{"date":"2026-12-06T00:00:00Z","method":"GET","path":"/a","matched":true,"expectation_id":"1","expectation_name":"charge-declined","curl":"curl /a"}]`))
+		}
+	}))
+	defer server.Close()
+
+	c := New(server.URL, nil)
+	exps, err := c.GetExpectations(t.Context())
+	require.NoError(t, err)
+	require.Len(t, exps, 1)
+	assert.Equal(t, "charge-declined", exps[0].Name)
+
+	h, err := c.GetHistory(t.Context())
+	require.NoError(t, err)
+	require.Len(t, h, 1)
+	assert.Equal(t, "charge-declined", h[0].ExpectationName)
+}
+
 func Test_Client_ClearExpectations(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodDelete, r.Method)
