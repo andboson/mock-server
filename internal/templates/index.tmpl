@@ -101,6 +101,7 @@
                             <span class="glyphicon glyphicon-remove"></span> Unmatched
                         </span>
                         {{ end }}
+                        {{ if .ExpectationName }}<br><small>{{ .ExpectationName }}</small>{{ end }}
                     </td>
                     <td>
                     <input type="text" class="curl" value="{{ .CurlCommand }}" id="curlCmd{{$i}}">

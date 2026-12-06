@@ -5,6 +5,7 @@ import "time"
 // Expectation represents a registered mock expectation.
 type Expectation struct {
 	ID           string            `json:"id"`
+	Name         string            `json:"name,omitempty"`
 	MatchedCount int               `json:"matched_count"`
 	Method       string            `json:"method"`
 	Path         string            `json:"path"`
@@ -17,6 +18,7 @@ type Expectation struct {
 
 // ExpectationCreate represents the payload to create a new expectation.
 type ExpectationCreate struct {
+	Name         string            `json:"name,omitempty"`
 	Method       string            `json:"method"`
 	Path         string            `json:"path"`
 	Request      string            `json:"request,omitempty"` // Regex for request body matching
@@ -39,14 +41,15 @@ type MatchStatus struct {
 
 // HistoryEntry is a request received by the mock server.
 type HistoryEntry struct {
-	Date          time.Time           `json:"date"`
-	Method        string              `json:"method"`
-	Path          string              `json:"path"`
-	Query         string              `json:"query,omitempty"`
-	Headers       map[string][]string `json:"headers"`
-	Body          string              `json:"body"`
-	Matched       bool                `json:"matched"`
-	ExpectationID string              `json:"expectation_id,omitempty"`
-	Response      string              `json:"response,omitempty"`
-	Curl          string              `json:"curl"`
+	Date            time.Time           `json:"date"`
+	Method          string              `json:"method"`
+	Path            string              `json:"path"`
+	Query           string              `json:"query,omitempty"`
+	Headers         map[string][]string `json:"headers"`
+	Body            string              `json:"body"`
+	Matched         bool                `json:"matched"`
+	ExpectationID   string              `json:"expectation_id,omitempty"`
+	ExpectationName string              `json:"expectation_name,omitempty"`
+	Response        string              `json:"response,omitempty"`
+	Curl            string              `json:"curl"`
 }

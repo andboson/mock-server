@@ -60,6 +60,17 @@ func TestLoadExpectationsFromFile(t *testing.T) {
 	require.Equal(t, "/yaml", *c.Expectations()[1].Path)
 }
 
+func TestLoadExpectationsFromFile_YAMLName(t *testing.T) {
+	yamlFile := filepath.Join(t.TempDir(), "expectations.yaml")
+	yamlData := "- name: charge-declined\n  method: POST\n  path: /v1/charges\n  status: 200\n  mock: ok\n"
+	require.NoError(t, os.WriteFile(yamlFile, []byte(yamlData), 0o644))
+
+	c := &Config{}
+	require.NoError(t, c.LoadExpectationsFromFile(yamlFile))
+	require.Len(t, c.Expectations(), 1)
+	require.Equal(t, "charge-declined", c.Expectations()[0].Name)
+}
+
 func TestNewConfig_Env(t *testing.T) {
 	// Setup ENV
 	jsonData := `[{"method": "DELETE", "path": "/env", "status": 204}]`

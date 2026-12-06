@@ -368,6 +368,7 @@ func TestServer_GoClientPayloadsAccepted(t *testing.T) {
 
 	c := client.New(ts.URL, nil)
 	exp := client.ExpectationCreate{
+		Name:         "client-named",
 		Method:       "POST",
 		Path:         "/c",
 		Request:      "a.*",
@@ -383,6 +384,7 @@ func TestServer_GoClientPayloadsAccepted(t *testing.T) {
 	_, err = c.UpdateExpectation(context.Background(), created.ID, exp)
 	require.NoError(t, err)
 	require.Equal(t, "updated", store.DumpAvailableExpectations()[0].MockResponse)
+	require.Equal(t, "client-named", store.DumpAvailableExpectations()[0].Name)
 }
 
 func TestServer_ReplaceExpectationsHandler(t *testing.T) {
@@ -534,4 +536,56 @@ func TestServer_ReplaceExpectationsHandler(t *testing.T) {
 		require.Len(t, stored, 1)
 		require.Equal(t, "/old", *stored[0].Path)
 	})
+}
+
+func TestServer_ExpectationName(t *testing.T) {
+	store := expectations.NewStore()
+	srv := &Server{store: store}
+
+	// A named expectation is accepted.
+	created := postExpectation(srv, `{"method":"GET","path":"/named","name":"charge-declined","status":200,"mock":"ok"}`)
+	defer func() { _ = created.Body.Close() }()
+	require.Equal(t, http.StatusCreated, created.StatusCode)
+
+	// A duplicate name is accepted: name is display-only, never validated.
+	dup := postExpectation(srv, `{"method":"GET","path":"/named2","name":"charge-declined","status":200,"mock":"ok"}`)
+	defer func() { _ = dup.Body.Close() }()
+	require.Equal(t, http.StatusCreated, dup.StatusCode)
+
+	// The listing returns the name.
+	w := httptest.NewRecorder()
+	srv.GetAllExpectationsHandler(w, httptest.NewRequest(http.MethodGet, "/api/expectations", nil))
+	var raw []map[string]any
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	require.Len(t, raw, 2)
+	require.Equal(t, "charge-declined", raw[0]["name"])
+	require.Equal(t, "charge-declined", raw[1]["name"])
+
+	// An unnamed expectation omits the field.
+	unnamed := postExpectation(srv, `{"method":"GET","path":"/unnamed","status":200,"mock":"ok"}`)
+	defer func() { _ = unnamed.Body.Close() }()
+	require.Equal(t, http.StatusCreated, unnamed.StatusCode)
+	w = httptest.NewRecorder()
+	srv.GetAllExpectationsHandler(w, httptest.NewRequest(http.MethodGet, "/api/expectations", nil))
+	raw = nil
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&raw))
+	require.Len(t, raw, 3)
+	require.NotContains(t, raw[2], "name")
+
+	// PUT updates the name.
+	id := store.DumpAvailableExpectations()[0].ID.String()
+	updated := putExpectation(srv, id, `{"method":"GET","path":"/named","name":"renamed","status":200,"mock":"ok"}`)
+	defer func() { _ = updated.Body.Close() }()
+	require.Equal(t, http.StatusOK, updated.StatusCode)
+	require.Equal(t, "renamed", store.DumpAvailableExpectations()[0].Name)
+
+	// PUT /api/expectations accepts name in the array (the export format).
+	replaceBody := `[{"method":"GET","path":"/r","name":"replaced","status":200,"mock":"ok"}]`
+	req := httptest.NewRequest(http.MethodPut, "/api/expectations", bytes.NewBufferString(replaceBody))
+	rw := httptest.NewRecorder()
+	srv.ReplaceExpectationsHandler(rw, req)
+	require.Equal(t, http.StatusOK, rw.Result().StatusCode)
+	replaced := store.DumpAvailableExpectations()
+	require.Len(t, replaced, 1)
+	require.Equal(t, "replaced", replaced[0].Name)
 }

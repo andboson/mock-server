@@ -31,12 +31,13 @@ func TestHistoryItem_PrintString_EscapesHTML(t *testing.T) {
 func TestHistoryItem_Entry(t *testing.T) {
 	t.Run("maps fields", func(t *testing.T) {
 		item := HistoryItem{
-			Request:       http.Request{Method: "POST", URL: &url.URL{Path: "/a", RawQuery: "x=1"}, Header: http.Header{"K": {"v"}}},
-			BodyOriginal:  "body",
-			BodyMock:      "resp",
-			CurlCommand:   "curl",
-			MockMatched:   true,
-			ExpectationID: "id1",
+			Request:         http.Request{Method: "POST", URL: &url.URL{Path: "/a", RawQuery: "x=1"}, Header: http.Header{"K": {"v"}}},
+			BodyOriginal:    "body",
+			BodyMock:        "resp",
+			CurlCommand:     "curl",
+			MockMatched:     true,
+			ExpectationID:   "id1",
+			ExpectationName: "name1",
 		}
 		e := item.Entry()
 		require.Equal(t, "POST", e.Method)
@@ -48,6 +49,7 @@ func TestHistoryItem_Entry(t *testing.T) {
 		require.Equal(t, "curl", e.Curl)
 		require.True(t, e.Matched)
 		require.Equal(t, "id1", e.ExpectationID)
+		require.Equal(t, "name1", e.ExpectationName)
 	})
 
 	t.Run("nil URL and headers", func(t *testing.T) {

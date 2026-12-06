@@ -64,6 +64,24 @@ func TestServer_History_PopulatedAndClear(t *testing.T) {
 	require.Equal(t, "[]", strings.TrimSpace(w.Body.String()))
 }
 
+func TestServer_History_ExpectationName(t *testing.T) {
+	srv, store := newTestServer(t)
+	exp := models.Expectation{Method: strPtr("GET"), Path: strPtr("/named"), Name: "charge-declined", MockResponse: "ok"}
+	require.NoError(t, store.AddExpectation(&exp))
+
+	require.Equal(t, http.StatusOK, do(srv, http.MethodGet, "/named", "").Code)
+	require.Equal(t, http.StatusNotFound, do(srv, http.MethodGet, "/other", "").Code)
+
+	w := do(srv, http.MethodGet, "/api/history", "")
+	var entries []models.HistoryEntry
+	require.NoError(t, json.NewDecoder(w.Body).Decode(&entries))
+	require.Len(t, entries, 2)
+	require.Equal(t, "charge-declined", entries[0].ExpectationName)
+	require.Equal(t, exp.ID.String(), entries[0].ExpectationID)
+	require.Empty(t, entries[1].ExpectationName)
+	require.Empty(t, entries[1].ExpectationID)
+}
+
 func TestServer_ClearExpectations(t *testing.T) {
 	srv, store := newTestServer(t)
 	exp := models.Expectation{Path: strPtr("/x"), MockResponse: "ok"}
