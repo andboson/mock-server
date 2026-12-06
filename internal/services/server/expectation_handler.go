@@ -149,3 +149,35 @@ func (h *Server) GetAllExpectationsHandler(w http.ResponseWriter, _ *http.Reques
 		log.Printf("Failed to write response: %v", err)
 	}
 }
+
+// ReplaceExpectationsHandler replaces the whole expectation set with the array in the request body.
+func (h *Server) ReplaceExpectationsHandler(w http.ResponseWriter, r *http.Request) {
+	var req []models.Expectation
+	if err := decodeStrict(r.Body, &req); err != nil {
+		http.Error(w, fmt.Sprintf("Invalid request body: %v", err), http.StatusBadRequest)
+		return
+	}
+	if req == nil {
+		http.Error(w, "Invalid request body: expected a JSON array", http.StatusBadRequest)
+		return
+	}
+	for i := range req {
+		if strings.HasPrefix(req[i].MockResponse, "@") {
+			http.Error(w, errFileMock, http.StatusBadRequest)
+			return
+		}
+	}
+
+	ids, err := h.store.ReplaceExpectations(req)
+	if err != nil {
+		log.Printf("Failed to replace expectations: %v", err)
+		http.Error(w, fmt.Sprintf("Failed to replace expectations: %v", err), storeErrorStatus(err))
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	if err := json.NewEncoder(w).Encode(ids); err != nil {
+		log.Printf("Failed to write response: %v", err)
+	}
+}

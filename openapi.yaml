@@ -83,6 +83,29 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/Expectation'
+    put:
+      summary: Replace all expectations
+      operationId: replaceExpectations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '#/components/schemas/ExpectationCreate'
+      responses:
+        '200':
+          description: New IDs, in the order of the input
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+                  format: uuid
+        '400':
+          description: Invalid JSON, unknown field, invalid regex or file-based mock response
     delete:
       summary: Remove all expectations
       operationId: clearExpectations

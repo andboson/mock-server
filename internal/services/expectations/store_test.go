@@ -9,6 +9,7 @@ import (
 
 	"github.com/andboson/mock-server/internal/models"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -428,4 +429,42 @@ func TestStore_DumpAvailableExpectations_InsertionOrder(t *testing.T) {
 	got := s.DumpAvailableExpectations()
 	require.Equal(t, "/1", *got[0].Path)
 	require.Equal(t, "/2", *got[1].Path)
+}
+
+func TestStore_ReplaceExpectations(t *testing.T) {
+	t.Run("Replaces the set with fresh IDs in order", func(t *testing.T) {
+		s := NewStore()
+		require.NoError(t, s.AddExpectation(&models.Expectation{Method: strPtr("GET"), Path: strPtr("/old")}))
+
+		ids, err := s.ReplaceExpectations([]models.Expectation{
+			{Method: strPtr("GET"), Path: strPtr("/a"), MockResponse: "a"},
+			{Method: strPtr("POST"), Path: strPtr("/b"), MockResponse: "b"},
+		})
+		require.NoError(t, err)
+		require.Len(t, ids, 2)
+
+		got := s.DumpAvailableExpectations()
+		require.Len(t, got, 2)
+		require.Equal(t, "/a", *got[0].Path)
+		require.Equal(t, "/b", *got[1].Path)
+		require.Equal(t, ids[0], got[0].ID.String())
+		require.Equal(t, ids[1], got[1].ID.String())
+		require.NotEqual(t, uuid.Nil, got[0].ID)
+		require.Zero(t, got[0].MatchedCount)
+	})
+
+	t.Run("Invalid element leaves the set untouched", func(t *testing.T) {
+		s := NewStore()
+		require.NoError(t, s.AddExpectation(&models.Expectation{Method: strPtr("GET"), Path: strPtr("/old")}))
+
+		_, err := s.ReplaceExpectations([]models.Expectation{
+			{Method: strPtr("GET"), Path: strPtr("/a")},
+			{Method: strPtr("GET"), Path: strPtr("/[")},
+		})
+		require.ErrorIs(t, err, ErrInvalidExpectation)
+
+		got := s.DumpAvailableExpectations()
+		require.Len(t, got, 1)
+		require.Equal(t, "/old", *got[0].Path)
+	})
 }

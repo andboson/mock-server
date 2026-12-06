@@ -170,3 +170,32 @@ func Test_Client_ClearExpectations(t *testing.T) {
 
 	require.NoError(t, New(server.URL, nil).ClearExpectations(context.Background()))
 }
+
+func Test_Client_ReplaceExpectations(t *testing.T) {
+	expectedIDs := []string{"id-1", "id-2"}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPut, r.Method)
+		assert.Equal(t, "/api/expectations", r.URL.Path)
+		assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
+
+		var req []ExpectationCreate
+		err := json.NewDecoder(r.Body).Decode(&req)
+		require.NoError(t, err)
+		require.Len(t, req, 2)
+		assert.Equal(t, "GET", req[0].Method)
+		assert.Equal(t, "/b", req[1].Path)
+
+		w.WriteHeader(http.StatusOK)
+		err = json.NewEncoder(w).Encode(expectedIDs)
+		require.NoError(t, err)
+	}))
+	defer server.Close()
+
+	ids, err := New(server.URL, nil).ReplaceExpectations(t.Context(), []ExpectationCreate{
+		{Method: "GET", Path: "/a", MockResponse: "a"},
+		{Method: "POST", Path: "/b", MockResponse: "b"},
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, expectedIDs, ids)
+}
