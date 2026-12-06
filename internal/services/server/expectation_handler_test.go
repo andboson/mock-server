@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/andboson/mock-server/internal/models"
@@ -509,5 +510,28 @@ func TestServer_ReplaceExpectationsHandler(t *testing.T) {
 		require.Equal(t, "/api", *stored[0].Path)
 		require.Equal(t, "ok", stored[0].MockResponse)
 		require.Empty(t, stored[0].FileSourceOriginal)
+	})
+
+	t.Run("Body too large leaves the set untouched", func(t *testing.T) {
+		store := expectations.NewStore()
+		srv := &Server{store: store}
+		require.NoError(t, store.AddExpectation(&models.Expectation{
+			Method: strPtr("GET"),
+			Path:   strPtr("/old"),
+		}))
+
+		// Whitespace is valid JSON, so the decoder keeps reading until it hits the cap.
+		body := "[" + strings.Repeat(" ", maxRequestBodyBytes) + "]"
+		req := httptest.NewRequest(http.MethodPut, "/api/expectations", bytes.NewBufferString(body))
+		w := httptest.NewRecorder()
+		srv.ReplaceExpectationsHandler(w, req)
+
+		resp := w.Result()
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusRequestEntityTooLarge, resp.StatusCode)
+
+		stored := store.DumpAvailableExpectations()
+		require.Len(t, stored, 1)
+		require.Equal(t, "/old", *stored[0].Path)
 	})
 }
