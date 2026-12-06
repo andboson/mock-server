@@ -435,6 +435,7 @@ func TestServer_ReplaceExpectationsHandler(t *testing.T) {
 			{"malformed JSON", `[{"method":`},
 			{"object instead of array", `{"method":"GET","path":"/ok"}`},
 			{"null body", `null`},
+			{"trailing data", `[] garbage`},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {

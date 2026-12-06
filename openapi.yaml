@@ -105,7 +105,9 @@ paths:
                   type: string
                   format: uuid
         '400':
-          description: Invalid JSON, unknown field, invalid regex or file-based mock response
+          description: Not a JSON array (including `null`), trailing data, unknown field, invalid regex, out-of-range `delay_ms` or file-based mock response
+        '413':
+          description: Request body too large
     delete:
       summary: Remove all expectations
       operationId: clearExpectations

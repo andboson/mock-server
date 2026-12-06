@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -198,4 +199,21 @@ func Test_Client_ReplaceExpectations(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, expectedIDs, ids)
+}
+
+func Test_Client_ReplaceExpectations_NilSendsEmptyArray(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		assert.JSONEq(t, `[]`, string(body))
+
+		_, err = w.Write([]byte(`[]`))
+		require.NoError(t, err)
+	}))
+	defer server.Close()
+
+	ids, err := New(server.URL, nil).ReplaceExpectations(t.Context(), nil)
+
+	require.NoError(t, err)
+	assert.Empty(t, ids)
 }
