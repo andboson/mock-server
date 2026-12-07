@@ -15,7 +15,7 @@ build:
 	CGO_ENABLED=0 GOOS=${GOOS} go build -ldflags "-X=main.Revision=${REVISION} -X=main.Version=${VERSION}" -o bin/main ./cmd/main.go
 
 test:
-	go test -race -coverprofile=coverage.out $$(go list ./... | grep -v "/cmd\|/mocks\|generated")
+	go test -race -coverprofile=coverage.out $$(go list ./... | grep -v "/mocks\|generated")
 	go tool cover -func=coverage.out
 
 lint:
