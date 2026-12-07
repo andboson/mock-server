@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `POST /api/expectation` and `PUT /api/expectation/{id}` reject unknown JSON fields; clients sending extra fields now get `400` naming the field
 
 ### Fixed
+- On `SIGINT`/`SIGTERM` the server now waits up to 10 s for in-flight requests (including delayed ones) before exiting, instead of dropping them
 - Invalid path or request regexes and unloadable file mock responses now return `400` with the error text instead of `500`
 
 ## [1.2.1] - 2026-02-07
