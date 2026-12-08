@@ -56,7 +56,7 @@ The catch-all serves the dashboard only when `RequestURI == "/"` exactly and met
 5. A `HistoryItem` is built (`httputil.DumpRequest` + generated cURL via `http2curl`) and stored whether or not it matched.
 6. Response: miss -> `404`, empty body. Hit -> expectation headers; if the headers map is empty, the request's `Accept` value becomes `Content-Type`. Status `0` -> `200`. Body is `MockResponse`.
 
-## Matching rules (`models/expectation.go`)
+## Matching rules (`internal/models/expectation.go`)
 
 - **Method**: case-insensitive; nil / `""` / `*` = any.
 - **Path**: nil / `""` / `*` = any; otherwise exact string equality **or** an **unanchored** regex (`MatchString`). Users must write `^...$` themselves.
@@ -69,7 +69,7 @@ The catch-all serves the dashboard only when `RequestURI == "/"` exactly and met
 - `HistoryItem` embeds `http.Request` plus original body, mock body, dump, cURL, matched flag, expectation ID, date. `HistoryEntry` is its JSON view (`Entry()`); `pkg/client.HistoryEntry` mirrors it by hand.
 - `@file` mocks: `CheckMockResponse` reads the file at add/update time and stores the content in `MockResponse`; `DumpAvailableExpectations` substitutes the `@path` back for display/export. The API rejects `@...` mocks (arbitrary file read) except a PUT that re-sends the expectation's existing `FileSourceOriginal`.
 
-## Store and concurrency (`expectations/store.go`)
+## Store and concurrency (`internal/services/expectations/store.go`)
 
 - One `RWMutex` guards expectations (`[]*Expectation`) and history (`[]HistoryItem`).
 - `UpdateExpectation` swaps the pointer, preserving ID and `MatchedCount`.
@@ -87,7 +87,7 @@ The API shape is described in four places that are updated by hand and have drif
 ## Build, test, CI, release
 
 - `make build` (CGO off, `-ldflags -X=main.Version/Revision`; those vars don't exist in `main`, so they are no-ops), `make test` (`-race` + coverage), `make lint` (golangci-lint), `make fmt`, `make audit`.
-- `make generate` is dead (no `go:generate` directives exist, `internal/mocks` doesn't exist) but is still called from `make all` and from CI; remove it with the CI steps if touched.
+- `make generate` is dead (no `go:generate` directives exist, no generated mocks package) but is still called from `make all` and from CI; remove it with the CI steps if touched.
 - CI (`ContinuousIntegration.yaml`, PRs only): gofmt check, `make generate`, golangci-lint, `make test` (`go test -race` over all packages except cmd/mocks/generated).
 - Release workflow: binaries + changelog + Docker Hub push. Dockerfile is multi-stage -> distroless static, runs as UID 1001.
 - Go style conventions: `.github/copilot-instructions.md`.
