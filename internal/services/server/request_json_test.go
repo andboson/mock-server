@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -114,7 +113,7 @@ func TestServer_GoClientRequestJSON(t *testing.T) {
 	defer ts.Close()
 
 	c := client.New(ts.URL, nil)
-	created, err := c.CreateExpectation(context.Background(), client.ExpectationCreate{
+	created, err := c.CreateExpectation(t.Context(), client.ExpectationCreate{
 		Method:       "POST",
 		Path:         "/c",
 		RequestJSON:  json.RawMessage(`{"a":1}`),
@@ -129,7 +128,7 @@ func TestServer_GoClientRequestJSON(t *testing.T) {
 	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
-	exps, err := c.GetExpectations(context.Background())
+	exps, err := c.GetExpectations(t.Context())
 	require.NoError(t, err)
 	require.Len(t, exps, 1)
 	assert.JSONEq(t, `{"a":1}`, string(exps[0].RequestJSON))
