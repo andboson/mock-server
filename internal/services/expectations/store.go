@@ -46,7 +46,7 @@ func NewStore() *Store {
 	}
 }
 
-// prepare compiles the regexes of e and loads its file-based mock response.
+// prepare validates e's matching fields and loads its file-based mock response.
 func prepare(e *models.Expectation) error {
 	if e.DelayMS < 0 || e.DelayMS > models.MaxDelayMS {
 		return fmt.Errorf("%w: delay_ms must be between 0 and %d", ErrInvalidExpectation, models.MaxDelayMS)
@@ -57,7 +57,7 @@ func prepare(e *models.Expectation) error {
 	}
 
 	if err := e.Compile(); err != nil {
-		return fmt.Errorf("%w: failed to compile regexp: %w", ErrInvalidExpectation, err)
+		return fmt.Errorf("%w: %w", ErrInvalidExpectation, err)
 	}
 
 	if err := e.CheckMockResponse(); err != nil {

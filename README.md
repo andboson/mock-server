@@ -4,7 +4,7 @@ A simple, configurable HTTP mock server written in Go. It enables you to define 
 
 ## Features
 
-- **Flexible Matching**: Match requests by HTTP Method, Path (Regex supported), and Body (Regex supported). For GET requests, query parameters are automatically encoded and matched against the request pattern.
+- **Flexible Matching**: Match requests by HTTP Method, Path (Regex supported), and Body (Regex or JSON subset supported). For GET requests, query parameters are automatically encoded and matched against the request pattern.
 - **Custom Responses**: Define the Status Code, Headers, and Body for matched requests.
 - **Match Tracking**: Track how many times each expectation has been matched via the `matched_count` field.
 - **Request History**: View a log of received requests, including timestamps, remote addresses, matching status, and the mock response that was returned.
@@ -40,6 +40,7 @@ Each expectation is an object with the following fields:
 - `path`: URL path to match. Supports Regex (e.g., `^/api/v1/user/\d+$`). Use `*` or leave empty to match any path.
 - `request`: Regex to match against the request body. If empty or `*`, matches any body.
   - For GET requests: Query parameters are automatically URL-encoded (e.g., `foo=bar&baz=qux`) and matched against this pattern. Parameter order is normalized for consistent matching.
+- `request_json`: Optional JSON value for subset matching of the request body: every key in the expectation must be present in the body with a matching value. Objects match recursively (extra keys in the body are ignored), arrays must have the same length and order (their elements are matched recursively), numbers compare by value (`1` matches `1.0`), and `null` matches only `null`. A body that is not valid JSON never matches. Cannot be combined with `request`: the API rejects both being set with `400`. Honored in startup config files (YAML and JSON) as well.
 - `status`: HTTP Status Code to return (e.g., 200, 404). Defaults to 200 if not specified.
 - `headers`: Map of HTTP headers to include in the response.
   - If the `headers` map is empty or omitted entirely, the server automatically uses the request's `Accept` header as the `Content-Type` in the response.
@@ -101,6 +102,22 @@ You can also use regex patterns for flexible matching:
 ```
 
 This matches any GET request to `/api/users` with an `id` parameter containing digits.
+
+#### JSON Body Matching
+
+Instead of a regex, match the request body as a JSON subset with `request_json`:
+
+```yaml
+- method: POST
+  path: /v1/charges
+  request_json:
+    amount: 100
+    currency: usd
+  status: 201
+  mock: '{"id": "ch_1"}'
+```
+
+This matches any JSON body that carries at least these keys with matching values: extra keys are ignored, objects match recursively, arrays need the same length and order, and numbers compare by value. `request_json` cannot be combined with `request` - setting both is rejected with `400`.
 
   
 
