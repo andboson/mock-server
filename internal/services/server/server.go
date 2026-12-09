@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/andboson/mock-server/internal/services/expectations"
@@ -23,7 +24,8 @@ type Server struct {
 	server  *http.Server
 	store   *expectations.Store
 
-	shutdownCh chan struct{} // closed by Stop to release pending waits
+	shutdownCh   chan struct{} // closed by Stop to release pending waits
+	shutdownOnce sync.Once
 
 	tpls *templates.Templates
 }
@@ -83,7 +85,7 @@ func (s *Server) Start() error {
 }
 
 func (s *Server) Stop(ctx context.Context) error {
-	close(s.shutdownCh) // release pending waits so they can answer; Shutdown then drains them
+	s.shutdownOnce.Do(func() { close(s.shutdownCh) }) // release pending waits so they can answer; Shutdown then drains them
 	return s.server.Shutdown(ctx)
 }
 

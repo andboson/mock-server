@@ -449,4 +449,7 @@ func TestServer_Wait_ShutdownAnswersPendingWait(t *testing.T) {
 	require.Equal(t, http.StatusOK, r.status)
 	require.Equal(t, true, r.body["timed_out"])
 	require.Equal(t, "timed-out", r.header.Get("X-Mock-Server"))
+
+	// A second Stop must not panic on the already-closed shutdown channel.
+	require.NotPanics(t, func() { _ = srv.Stop(shutdownCtx) })
 }

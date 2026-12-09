@@ -344,7 +344,7 @@ func (s *Store) Wait(ctx context.Context, id string, count int, timeout time.Dur
 		return 0, false, ErrTooManyWaiters
 	}
 	s.waiting++
-	changed := s.changed
+	var changed <-chan struct{} = s.changed
 	s.mu.Unlock()
 
 	defer func() {
@@ -359,16 +359,14 @@ func (s *Store) Wait(ctx context.Context, id string, count int, timeout time.Dur
 	for {
 		select {
 		case <-changed:
-			c, met, found := s.waitState(id, count)
+			c, met, found, next := s.waitState(id, count)
 			if !found {
 				return 0, false, ErrExpectationNotFound
 			}
 			if met {
 				return c, true, nil
 			}
-			s.mu.RLock()
-			changed = s.changed
-			s.mu.RUnlock()
+			changed = next
 		case <-timer.C:
 			return s.giveUpState(id, count)
 		case <-ctx.Done():
@@ -381,7 +379,7 @@ func (s *Store) Wait(ctx context.Context, id string, count int, timeout time.Dur
 
 // giveUpState re-checks once before a wait gives up: a match may have landed concurrently.
 func (s *Store) giveUpState(id string, count int) (matchedCount int, satisfied bool, err error) {
-	matchedCount, satisfied, found := s.waitState(id, count)
+	matchedCount, satisfied, found, _ := s.waitState(id, count)
 	if !found {
 		return 0, false, ErrExpectationNotFound
 	}
@@ -390,14 +388,16 @@ func (s *Store) giveUpState(id string, count int) (matchedCount int, satisfied b
 
 // waitState reports the matched count of the expectation with the given ID
 // and whether it reached count; found is false when the expectation is gone.
-func (s *Store) waitState(id string, count int) (matchedCount int, met bool, found bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// changed is the channel to wait on next, read under the same lock as the count.
+func (s *Store) waitState(id string, count int) (matchedCount int, met bool, found bool, changed <-chan struct{}) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	e, ok := s.findByID(id)
 	if !ok {
-		return 0, false, false
+		return 0, false, false, nil
 	}
-	return e.MatchedCount, e.MatchedCount >= count, true
+	// changed is read under the same lock as the count, so no signal can slip between them.
+	return e.MatchedCount, e.MatchedCount >= count, true, s.changed
 }
 
 // Waiting returns how many waiters are currently blocked in Wait.
