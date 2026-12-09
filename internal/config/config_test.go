@@ -97,6 +97,38 @@ func TestLoadExpectationsFromFile_Times(t *testing.T) {
 	})
 }
 
+func TestLoadExpectationsFromFile_RequestJSON(t *testing.T) {
+	t.Run("yaml", func(t *testing.T) {
+		yamlFile := filepath.Join(t.TempDir(), "expectations.yaml")
+		yamlData := "- method: POST\n  path: /orders\n  status: 201\n  mock: ok\n  request_json:\n    amount: 100\n    currency: usd\n"
+		require.NoError(t, os.WriteFile(yamlFile, []byte(yamlData), 0o644))
+
+		c := &Config{}
+		require.NoError(t, c.LoadExpectationsFromFile(yamlFile))
+		require.Len(t, c.Expectations(), 1)
+		e := c.Expectations()[0]
+		require.JSONEq(t, `{"amount":100,"currency":"usd"}`, string(e.RequestJSON))
+		require.NoError(t, e.Compile())
+		require.True(t, e.Match("POST", "/orders", `{"amount":100,"currency":"usd","note":"rush"}`))
+		require.False(t, e.Match("POST", "/orders", `{"amount":101}`))
+	})
+
+	t.Run("json", func(t *testing.T) {
+		jsonFile := filepath.Join(t.TempDir(), "expectations.json")
+		jsonData := `[{"method":"POST","path":"/orders","status":201,"mock":"ok","request_json":{"amount":100,"currency":"usd"}}]`
+		require.NoError(t, os.WriteFile(jsonFile, []byte(jsonData), 0o644))
+
+		c := &Config{}
+		require.NoError(t, c.LoadExpectationsFromFile(jsonFile))
+		require.Len(t, c.Expectations(), 1)
+		e := c.Expectations()[0]
+		require.JSONEq(t, `{"amount":100,"currency":"usd"}`, string(e.RequestJSON))
+		require.NoError(t, e.Compile())
+		require.True(t, e.Match("POST", "/orders", `{"currency":"usd","amount":100}`))
+		require.False(t, e.Match("POST", "/orders", `{"amount":101}`))
+	})
+}
+
 func TestNewConfig_Env(t *testing.T) {
 	// Setup ENV
 	jsonData := `[{"method": "DELETE", "path": "/env", "status": 204}]`

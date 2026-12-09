@@ -175,6 +175,8 @@ components:
           type: string
         request:
           type: string
+        request_json:
+          description: JSON value for recursive subset matching of the request body (objects match recursively, arrays need the same length and order, numbers compare by value); cannot be combined with request
         status:
           type: integer
         headers:
@@ -211,6 +213,8 @@ components:
         request:
           type: string
           description: Regex for request body matching
+        request_json:
+          description: JSON value for recursive subset matching of the request body (objects match recursively, arrays need the same length and order, numbers compare by value); cannot be combined with request
         status:
           type: integer
           default: 200

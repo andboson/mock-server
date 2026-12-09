@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Optional `times` on an expectation caps how many requests it matches; once exhausted the lookup skips it and falls through to the next match, exhausted expectations stay listed in `GET /api/expectations` with their `matched_count`, and values below 1 are rejected with `400`
 - `GET /api/expectation/{id}?wait=<duration>&count=<n>` blocks until the expectation matched `n` times in total (default 1) instead of sleep loops; removing, clearing or replacing the expectation ends the wait with `404`, and a deadline or shutdown ends it with `"timed_out": true` plus the `X-Mock-Server: timed-out` header; at most 64 waits block at once (`503` beyond) and pending waits are answered on shutdown
 - Client method `WaitForExpectation(ctx, id, timeout, count)`; `MatchStatus` gains `TimedOut`
+- Optional `request_json` on an expectation matches the request body as a JSON subset: every key of the expectation must be present with a matching value (objects recursively, arrays with the same length and order, numbers by value); a body that is not valid JSON never matches, and setting both `request_json` and `request` is rejected with `400`
 
 ### Changed
 - **Breaking:** when several expectations match, the newest one wins (it was the first); config-loaded expectations count in load order, and the 404 near-miss list is now newest first

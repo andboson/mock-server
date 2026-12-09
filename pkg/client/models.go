@@ -1,6 +1,9 @@
 package client
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // Expectation represents a registered mock expectation.
 type Expectation struct {
@@ -9,7 +12,8 @@ type Expectation struct {
 	MatchedCount int               `json:"matched_count"`
 	Method       string            `json:"method"`
 	Path         string            `json:"path"`
-	Request      string            `json:"request"` // Regex for request body matching
+	Request      string            `json:"request"`                // Regex for request body matching
+	RequestJSON  json.RawMessage   `json:"request_json,omitempty"` // JSON value for subset body matching; cannot be combined with Request
 	StatusCode   int               `json:"status"`
 	Headers      map[string]string `json:"headers"`
 	MockResponse string            `json:"mock"` // Response body or @filename
@@ -21,7 +25,8 @@ type ExpectationCreate struct {
 	Name         string            `json:"name,omitempty"`
 	Method       string            `json:"method"`
 	Path         string            `json:"path"`
-	Request      string            `json:"request,omitempty"` // Regex for request body matching
+	Request      string            `json:"request,omitempty"`      // Regex for request body matching
+	RequestJSON  json.RawMessage   `json:"request_json,omitempty"` // JSON value for subset body matching; cannot be combined with Request
 	StatusCode   int               `json:"status,omitempty"`
 	Headers      map[string]string `json:"headers,omitempty"`
 	MockResponse string            `json:"mock,omitempty"`     // Response body or @filename

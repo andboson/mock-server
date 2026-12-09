@@ -82,6 +82,48 @@ func TestExpectation_Compile(t *testing.T) {
 			},
 			wantErr: false,
 		},
+		{
+			name: "valid request_json",
+			expectation: &Expectation{
+				Path:        strPtr("/test"),
+				RequestJSON: JSONMessage(`{"a":1}`),
+			},
+			wantErr: false,
+		},
+		{
+			name: "invalid request_json",
+			expectation: &Expectation{
+				Path:        strPtr("/test"),
+				RequestJSON: JSONMessage(`{"a":`),
+			},
+			wantErr: true,
+		},
+		{
+			name: "request_json with trailing data",
+			expectation: &Expectation{
+				Path:        strPtr("/test"),
+				RequestJSON: JSONMessage(`{"a":1} extra`),
+			},
+			wantErr: true,
+		},
+		{
+			name: "request and request_json both set",
+			expectation: &Expectation{
+				Path:        strPtr("/test"),
+				Request:     strPtr("x"),
+				RequestJSON: JSONMessage(`{"a":1}`),
+			},
+			wantErr: true,
+		},
+		{
+			name: "empty request and request_json both set",
+			expectation: &Expectation{
+				Path:        strPtr("/test"),
+				Request:     strPtr(""),
+				RequestJSON: JSONMessage(`{"a":1}`),
+			},
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -392,6 +434,78 @@ func TestExpectation_Match(t *testing.T) {
 	}
 }
 
+func TestExpectation_Match_RequestJSON(t *testing.T) {
+	tests := []struct {
+		name        string
+		requestJSON string
+		body        string
+		want        bool
+	}{
+		// Subset semantics: extra keys in the body are ignored
+		{name: "subset with extra keys", requestJSON: `{"a":1}`, body: `{"a":1,"b":2}`, want: true},
+		{name: "key order and whitespace irrelevant", requestJSON: `{"a":1,"b":2}`, body: "{\n  \"b\": 2,\n  \"a\": 1\n}", want: true},
+		{name: "nested object subset", requestJSON: `{"user":{"id":7}}`, body: `{"user":{"id":7,"name":"x"},"ts":1}`, want: true},
+		{name: "nested key missing", requestJSON: `{"user":{"id":7}}`, body: `{"user":{}}`, want: false},
+		{name: "nested value differs", requestJSON: `{"user":{"id":7}}`, body: `{"user":{"id":8}}`, want: false},
+		{name: "key missing", requestJSON: `{"a":1}`, body: `{"b":1}`, want: false},
+		{name: "value differs", requestJSON: `{"a":1}`, body: `{"a":2}`, want: false},
+
+		// Shape mismatches never match
+		{name: "body is array", requestJSON: `{"a":1}`, body: `[1]`, want: false},
+		{name: "body is string", requestJSON: `{"a":1}`, body: `"a"`, want: false},
+		{name: "body is number", requestJSON: `{"a":1}`, body: `1`, want: false},
+		{name: "body is null", requestJSON: `{"a":1}`, body: `null`, want: false},
+		{name: "body not JSON", requestJSON: `{"a":1}`, body: `not json`, want: false},
+		{name: "body empty", requestJSON: `{"a":1}`, body: ``, want: false},
+		{name: "body with trailing data", requestJSON: `{"a":1}`, body: `{"a":1} trailing`, want: false},
+
+		// Arrays: same length, same order, elements matched recursively
+		{name: "array equal", requestJSON: `{"tags":["a","b"]}`, body: `{"tags":["a","b"],"x":1}`, want: true},
+		{name: "array order differs", requestJSON: `{"tags":["a","b"]}`, body: `{"tags":["b","a"]}`, want: false},
+		{name: "array length differs", requestJSON: `{"tags":["a","b"]}`, body: `{"tags":["a","b","c"]}`, want: false},
+		{name: "array of objects subset per element", requestJSON: `{"items":[{"id":1}]}`, body: `{"items":[{"id":1,"sku":"x"}]}`, want: true},
+		{name: "array element differs", requestJSON: `{"items":[{"id":1}]}`, body: `{"items":[{"id":2}]}`, want: false},
+		{name: "top-level array equal", requestJSON: `[1,2]`, body: `[1,2]`, want: true},
+		{name: "top-level array order differs", requestJSON: `[1,2]`, body: `[2,1]`, want: false},
+
+		// Numbers compare by value
+		{name: "int equals float", requestJSON: `{"n":1}`, body: `{"n":1.0}`, want: true},
+		{name: "float equals int", requestJSON: `{"n":1.0}`, body: `{"n":1}`, want: true},
+		{name: "exponent form", requestJSON: `{"n":1e2}`, body: `{"n":100}`, want: true},
+		{name: "number differs", requestJSON: `{"n":1}`, body: `{"n":2}`, want: false},
+		{name: "number vs string", requestJSON: `{"n":1}`, body: `{"n":"1"}`, want: false},
+		{name: "large int exact", requestJSON: `{"id":9007199254740993}`, body: `{"id":9007199254740993}`, want: true},
+		{name: "large int differs", requestJSON: `{"id":9007199254740993}`, body: `{"id":9007199254740994}`, want: false},
+
+		// null matches only null; booleans and strings by value
+		{name: "null matches null", requestJSON: `{"a":null}`, body: `{"a":null}`, want: true},
+		{name: "null vs missing key", requestJSON: `{"a":null}`, body: `{}`, want: false},
+		{name: "null vs value", requestJSON: `{"a":null}`, body: `{"a":false}`, want: false},
+		{name: "bool matches", requestJSON: `{"ok":true}`, body: `{"ok":true}`, want: true},
+		{name: "bool differs", requestJSON: `{"ok":true}`, body: `{"ok":false}`, want: false},
+		{name: "string matches", requestJSON: `{"s":"x"}`, body: `{"s":"x"}`, want: true},
+		{name: "string differs", requestJSON: `{"s":"x"}`, body: `{"s":"y"}`, want: false},
+
+		// Non-object expectations compare the whole body
+		{name: "string expectation", requestJSON: `"ping"`, body: `"ping"`, want: true},
+		{name: "number expectation", requestJSON: `42`, body: `42`, want: true},
+		{name: "null expectation matches null body", requestJSON: `null`, body: `null`, want: true},
+		{name: "null expectation vs object body", requestJSON: `null`, body: `{}`, want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := Expectation{
+				Method:      strPtr("POST"),
+				Path:        strPtr("/test"),
+				RequestJSON: JSONMessage(tt.requestJSON),
+			}
+			require.NoError(t, e.Compile())
+			require.Equal(t, tt.want, e.Match("POST", "/test", tt.body))
+		})
+	}
+}
+
 func TestExpectation_String(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -523,19 +637,23 @@ func TestExpectation_NearMiss(t *testing.T) {
 	tests := []struct {
 		name string
 		e    Expectation
+		body string
 		want bool
 	}{
-		{"body differs", Expectation{Method: sp("POST"), Path: sp("/a"), Request: sp("x")}, true},
-		{"body matches", Expectation{Method: sp("POST"), Path: sp("/a"), Request: sp("b")}, false},
-		{"method differs", Expectation{Method: sp("GET"), Path: sp("/a"), Request: sp("x")}, false},
-		{"path differs", Expectation{Method: sp("POST"), Path: sp("/z"), Request: sp("x")}, false},
-		{"no request", Expectation{Method: sp("POST"), Path: sp("/a")}, false},
-		{"wildcard request", Expectation{Method: sp("POST"), Path: sp("/a"), Request: sp("*")}, false},
+		{"body differs", Expectation{Method: sp("POST"), Path: sp("/a"), Request: sp("x")}, "b", true},
+		{"body matches", Expectation{Method: sp("POST"), Path: sp("/a"), Request: sp("b")}, "b", false},
+		{"method differs", Expectation{Method: sp("GET"), Path: sp("/a"), Request: sp("x")}, "b", false},
+		{"path differs", Expectation{Method: sp("POST"), Path: sp("/z"), Request: sp("x")}, "b", false},
+		{"no request", Expectation{Method: sp("POST"), Path: sp("/a")}, "b", false},
+		{"wildcard request", Expectation{Method: sp("POST"), Path: sp("/a"), Request: sp("*")}, "b", false},
+		{"request_json body not JSON", Expectation{Method: sp("POST"), Path: sp("/a"), RequestJSON: JSONMessage(`{"a":1}`)}, "b", true},
+		{"request_json body differs", Expectation{Method: sp("POST"), Path: sp("/a"), RequestJSON: JSONMessage(`{"a":1}`)}, `{"a":2}`, true},
+		{"request_json body matches", Expectation{Method: sp("POST"), Path: sp("/a"), RequestJSON: JSONMessage(`{"a":1}`)}, `{"a":1,"x":2}`, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			require.NoError(t, tt.e.Compile())
-			require.Equal(t, tt.want, tt.e.NearMiss("POST", "/a", "b"))
+			require.Equal(t, tt.want, tt.e.NearMiss("POST", "/a", tt.body))
 		})
 	}
 }

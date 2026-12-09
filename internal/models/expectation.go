@@ -1,6 +1,8 @@
 package models
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -22,9 +24,10 @@ type Expectation struct {
 	Times        *int      `json:"times,omitempty" yaml:"times,omitempty"` // match at most this many requests; nil means unlimited
 
 	// Request matching criteria
-	Method  *string `json:"method,omitempty" yaml:"method,omitempty"`
-	Path    *string `json:"path,omitempty" yaml:"path,omitempty"`
-	Request *string `json:"request,omitempty" yaml:"request,omitempty"`
+	Method      *string     `json:"method,omitempty" yaml:"method,omitempty"`
+	Path        *string     `json:"path,omitempty" yaml:"path,omitempty"`
+	Request     *string     `json:"request,omitempty" yaml:"request,omitempty"`
+	RequestJSON JSONMessage `json:"request_json,omitempty" yaml:"request_json,omitempty"` // JSON value for recursive subset matching of the body; cannot be combined with Request
 
 	// Response details
 	StatusCode      int               `json:"status" yaml:"status"`
@@ -83,9 +86,14 @@ func (e *Expectation) CheckMockResponse() error {
 	return nil
 }
 
-// Compile prepares the regular expressions for the Path and Request fields.
-// It should be called after loading the Expectation and before using Match.
+// Compile prepares the regular expressions for the Path and Request fields and
+// validates request_json. It should be called after loading the Expectation and
+// before using Match.
 func (e *Expectation) Compile() error {
+	if e.Request != nil && e.RequestJSON != nil {
+		return errors.New("request and request_json cannot both be set")
+	}
+
 	if e.Path != nil && *e.Path != "" && *e.Path != "*" {
 		reg, err := regexp.Compile(*e.Path)
 		if err != nil {
@@ -102,6 +110,12 @@ func (e *Expectation) Compile() error {
 		}
 
 		e.requestRegex = reg
+	}
+
+	if e.RequestJSON != nil {
+		if _, err := decodeJSONValue(bytes.NewReader(e.RequestJSON)); err != nil {
+			return fmt.Errorf("parsing request_json: %w", err)
+		}
 	}
 
 	return nil
@@ -121,12 +135,24 @@ func (e *Expectation) Match(method, path, body string) bool {
 		return false
 	}
 
+	if e.RequestJSON != nil && !e.matchRequestJSON(body) {
+		return false
+	}
+
 	return true
 }
 
 // NearMiss reports whether method and path match but the request body does not.
 func (e *Expectation) NearMiss(method, path, body string) bool {
-	return e.matchMethod(method) && e.matchPath(path) && e.Request != nil && !e.matchRequestBody(method, body)
+	if !e.matchMethod(method) || !e.matchPath(path) {
+		return false
+	}
+
+	if e.Request != nil && !e.matchRequestBody(method, body) {
+		return true
+	}
+
+	return e.RequestJSON != nil && !e.matchRequestJSON(body)
 }
 
 func (e *Expectation) matchPath(path string) bool {
@@ -180,6 +206,22 @@ func (e *Expectation) matchRequestBody(method, body string) bool {
 	}
 
 	return false
+}
+
+// matchRequestJSON reports whether body parses as JSON and covers the
+// expectation's request_json value; a body that is not valid JSON never matches.
+func (e *Expectation) matchRequestJSON(body string) bool {
+	got, err := decodeJSONValue(strings.NewReader(body))
+	if err != nil {
+		return false
+	}
+
+	expected, err := decodeJSONValue(bytes.NewReader(e.RequestJSON))
+	if err != nil {
+		return false
+	}
+
+	return jsonSubsetMatch(expected, got)
 }
 
 func compareQueries(query url.Values, query2 url.Values) bool {
