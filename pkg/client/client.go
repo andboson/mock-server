@@ -10,7 +10,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // Client is a client for the Mock Server API.
@@ -58,6 +61,28 @@ func (c *Client) CheckExpectation(ctx context.Context, id string) (*MatchStatus,
 	err := c.do(ctx, http.MethodGet, fmt.Sprintf("/api/expectation/%s", id), nil, &resp)
 	if err != nil {
 		return nil, fmt.Errorf("failed to check expectation: %w", err)
+	}
+	return &resp, nil
+}
+
+// WaitForExpectation blocks until the expectation with the given ID has
+// matched count times in total, or timeout elapses. A timeout is not an
+// error: check the returned status's TimedOut, not Matched. A shorter
+// http.Client.Timeout cuts the wait off earlier.
+func (c *Client) WaitForExpectation(ctx context.Context, id string, timeout time.Duration, count int) (*MatchStatus, error) {
+	if timeout <= 0 {
+		return nil, fmt.Errorf("timeout must be positive")
+	}
+	if count < 1 {
+		return nil, fmt.Errorf("count must be positive")
+	}
+	q := url.Values{}
+	q.Set("wait", timeout.String())
+	q.Set("count", strconv.Itoa(count))
+	var resp MatchStatus
+	err := c.do(ctx, http.MethodGet, fmt.Sprintf("/api/expectation/%s?%s", id, q.Encode()), nil, &resp)
+	if err != nil {
+		return nil, fmt.Errorf("failed to wait for expectation: %w", err)
 	}
 	return &resp, nil
 }

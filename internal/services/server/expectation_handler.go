@@ -7,7 +7,9 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/andboson/mock-server/internal/models"
 	"github.com/andboson/mock-server/internal/services/expectations"
@@ -64,7 +66,16 @@ func (h *Server) AddExpectationHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// maxWait caps how long a single blocking expectation check may wait.
+const maxWait = 60 * time.Second
+
 // CheckExpectationHandler checks if an expectation was matched.
+// With ?wait=<duration> (and optionally ?count=<n>, default 1) it blocks
+// until the expectation matched count times in total. A wait that ends
+// without reaching count (deadline, disconnect or shutdown) answers 200
+// with "timed_out": true and the X-Mock-Server: timed-out header; a timeout
+// is not an error. Removing, clearing or replacing the expectation ends the
+// wait with 404.
 func (h *Server) CheckExpectationHandler(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if id == "" {
@@ -72,17 +83,88 @@ func (h *Server) CheckExpectationHandler(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	count, err := h.store.MatchedCount(id)
+	waitStr := r.URL.Query().Get("wait")
+	countStr := r.URL.Query().Get("count")
+
+	count := 1
+	if countStr != "" {
+		n, err := strconv.Atoi(countStr)
+		if err != nil || n < 1 {
+			http.Error(w, fmt.Sprintf("invalid count %q: expected an integer of at least 1", countStr), http.StatusBadRequest)
+			return
+		}
+		count = n
+	}
+
+	var wait time.Duration
+	if waitStr != "" {
+		d, err := time.ParseDuration(waitStr)
+		switch {
+		case err != nil:
+			http.Error(w, fmt.Sprintf("invalid wait %q: expected a duration like \"10s\"; a unit is required", waitStr), http.StatusBadRequest)
+			return
+		case d < 0:
+			http.Error(w, fmt.Sprintf("invalid wait %q: wait must not be negative", waitStr), http.StatusBadRequest)
+			return
+		case d > maxWait:
+			http.Error(w, fmt.Sprintf("invalid wait %q: wait must be at most %s", waitStr, maxWait), http.StatusBadRequest)
+			return
+		}
+		wait = d
+	}
+
+	if countStr != "" && wait == 0 {
+		http.Error(w, "count requires wait longer than 0", http.StatusBadRequest)
+		return
+	}
+
+	if wait == 0 {
+		matched, err := h.store.MatchedCount(id)
+		if err != nil {
+			http.Error(w, "Expectation not found", http.StatusNotFound)
+			return
+		}
+		writeMatchStatus(w, matched, false)
+		return
+	}
+
+	e, err := h.store.GetExpectation(id)
 	if err != nil {
 		http.Error(w, "Expectation not found", http.StatusNotFound)
 		return
 	}
+	if e.Times != nil && count > *e.Times {
+		http.Error(w, fmt.Sprintf("count %d is above the expectation's times %d", count, *e.Times), http.StatusBadRequest)
+		return
+	}
 
+	matchedCount, satisfied, err := h.store.Wait(r.Context(), id, count, wait, h.shutdownCh)
+	switch {
+	case errors.Is(err, expectations.ErrExpectationNotFound):
+		http.Error(w, "Expectation not found", http.StatusNotFound)
+	case errors.Is(err, expectations.ErrTooManyWaiters):
+		http.Error(w, "too many waiters", http.StatusServiceUnavailable)
+	case err != nil:
+		http.Error(w, "Failed to wait for expectation", http.StatusInternalServerError)
+	default:
+		writeMatchStatus(w, matchedCount, !satisfied)
+	}
+}
+
+// writeMatchStatus writes the match status of an expectation. timedOut marks
+// a wait that ended without reaching the requested count; "timed_out" is
+// only present then, and "matched" keeps meaning matched_count > 0.
+func writeMatchStatus(w http.ResponseWriter, matchedCount int, timedOut bool) {
 	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(map[string]any{
-		"matched":       count > 0,
-		"matched_count": count,
-	}); err != nil {
+	body := map[string]any{
+		"matched":       matchedCount > 0,
+		"matched_count": matchedCount,
+	}
+	if timedOut {
+		w.Header().Set("X-Mock-Server", "timed-out")
+		body["timed_out"] = true
+	}
+	if err := json.NewEncoder(w).Encode(body); err != nil {
 		log.Printf("Failed to write response: %v", err)
 	}
 }

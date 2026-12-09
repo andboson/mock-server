@@ -1,16 +1,30 @@
 package expectations
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/andboson/mock-server/internal/models"
 )
 
+// maxWaiters caps how many requests may block in Wait at once; the next one
+// that would block gets ErrTooManyWaiters.
+const maxWaiters = 64
+
 // ErrInvalidExpectation marks errors caused by the content of an expectation,
 // as opposed to failures of the store itself.
 var ErrInvalidExpectation = errors.New("invalid expectation")
+
+var (
+	// ErrExpectationNotFound marks a wait on an expectation that does not exist
+	// or was removed, cleared or replaced while the wait ran.
+	ErrExpectationNotFound = errors.New("expectation not found")
+	// ErrTooManyWaiters marks a wait refused because maxWaiters are already blocked.
+	ErrTooManyWaiters = errors.New("too many waiters")
+)
 
 // Store holds the expectations and request history in memory.
 // It is safe for concurrent use.
@@ -18,6 +32,8 @@ type Store struct {
 	expectations []*models.Expectation
 	history      []models.HistoryItem
 	historyLimit int
+	waiting      int           // waiters currently blocked in Wait; guarded by mu
+	changed      chan struct{} // closed and recreated on changes that may release a waiter; guarded by mu
 	mu           sync.RWMutex
 }
 
@@ -26,6 +42,7 @@ func NewStore() *Store {
 	return &Store{
 		expectations: make([]*models.Expectation, 0),
 		history:      make([]models.HistoryItem, 0),
+		changed:      make(chan struct{}),
 	}
 }
 
@@ -72,13 +89,21 @@ func (s *Store) GetExpectation(id string) (*models.Expectation, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	e, ok := s.findByID(id)
+	if !ok {
+		return nil, fmt.Errorf("expectation not found")
+	}
+	return e, nil
+}
+
+// findByID looks the expectation up; callers must hold at least s.mu.RLock.
+func (s *Store) findByID(id string) (*models.Expectation, bool) {
 	for _, e := range s.expectations {
 		if e.ID.String() == id {
-			return e, nil
+			return e, true
 		}
 	}
-
-	return nil, fmt.Errorf("expectation not found")
+	return nil, false
 }
 
 // RemoveExpectation removes an expectation by ID.
@@ -89,6 +114,7 @@ func (s *Store) RemoveExpectation(id string) error {
 	for i, e := range s.expectations {
 		if e.ID.String() == id {
 			s.expectations = append(s.expectations[:i], s.expectations[i+1:]...)
+			s.signalChangedLocked()
 			return nil
 		}
 	}
@@ -130,6 +156,12 @@ func (s *Store) SetHistoryLimit(n int) {
 func (s *Store) AddHistory(item models.HistoryItem) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.appendHistoryLocked(item)
+}
+
+// appendHistoryLocked appends item, dropping the oldest past the limit.
+// Callers must hold s.mu.
+func (s *Store) appendHistoryLocked(item models.HistoryItem) {
 	s.history = append(s.history, item)
 	if s.historyLimit > 0 && len(s.history) > s.historyLimit {
 		s.history[0] = models.HistoryItem{}
@@ -239,27 +271,34 @@ func (s *Store) ReplaceExpectations(list []models.Expectation) ([]string, error)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.expectations = prepared
+	s.signalChangedLocked()
 
 	return ids, nil
 }
 
-// RecordMatch increments the matched count of e. Safe for concurrent use.
-func (s *Store) RecordMatch(e *models.Expectation) {
+// RecordMatch records that e matched a request: it increments the matched
+// count, appends item to the history and signals waiters, all under a single
+// lock, so a waiter released by the count can already read the history entry.
+// A nil item (the history entry could not be built) still counts and signals.
+func (s *Store) RecordMatch(e *models.Expectation, item *models.HistoryItem) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e.IncrementMatchedCount()
+	if item != nil {
+		s.appendHistoryLocked(*item)
+	}
+	s.signalChangedLocked()
 }
 
 // MatchedCount returns how many requests matched the expectation with the given ID.
 func (s *Store) MatchedCount(id string) (int, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	for _, e := range s.expectations {
-		if e.ID.String() == id {
-			return e.MatchedCount, nil
-		}
+	e, ok := s.findByID(id)
+	if !ok {
+		return 0, fmt.Errorf("expectation not found")
 	}
-	return 0, fmt.Errorf("expectation not found")
+	return e.MatchedCount, nil
 }
 
 // ClearHistory removes all recorded requests.
@@ -274,4 +313,104 @@ func (s *Store) ClearExpectations() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.expectations = make([]*models.Expectation, 0)
+	s.signalChangedLocked()
+}
+
+// Wait blocks until the expectation with the given ID has matched at least
+// count times in total, or the wait gives up: timeout elapses, ctx is
+// cancelled (the caller disconnected) or shutdown fires. At most maxWaiters
+// waiters block at once; a wait that can be answered at once is neither
+// counted nor refused.
+//
+// It returns the matched count and whether count was reached. Giving up
+// without reaching it yields satisfied=false and a nil error (or
+// ErrExpectationNotFound if the expectation is gone); a full waiter list
+// yields ErrTooManyWaiters without blocking.
+func (s *Store) Wait(ctx context.Context, id string, count int, timeout time.Duration, shutdown <-chan struct{}) (matchedCount int, satisfied bool, err error) {
+	s.mu.Lock()
+	e, ok := s.findByID(id)
+	if !ok {
+		s.mu.Unlock()
+		return 0, false, ErrExpectationNotFound
+	}
+	if e.MatchedCount >= count {
+		matchedCount = e.MatchedCount
+		satisfied = true
+		s.mu.Unlock()
+		return
+	}
+	if s.waiting >= maxWaiters {
+		s.mu.Unlock()
+		return 0, false, ErrTooManyWaiters
+	}
+	s.waiting++
+	var changed <-chan struct{} = s.changed
+	s.mu.Unlock()
+
+	defer func() {
+		s.mu.Lock()
+		s.waiting--
+		s.mu.Unlock()
+	}()
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+
+	for {
+		select {
+		case <-changed:
+			c, met, found, next := s.waitState(id, count)
+			if !found {
+				return 0, false, ErrExpectationNotFound
+			}
+			if met {
+				return c, true, nil
+			}
+			changed = next
+		case <-timer.C:
+			return s.giveUpState(id, count)
+		case <-ctx.Done():
+			return s.giveUpState(id, count)
+		case <-shutdown:
+			return s.giveUpState(id, count)
+		}
+	}
+}
+
+// giveUpState re-checks once before a wait gives up: a match may have landed concurrently.
+func (s *Store) giveUpState(id string, count int) (matchedCount int, satisfied bool, err error) {
+	matchedCount, satisfied, found, _ := s.waitState(id, count)
+	if !found {
+		return 0, false, ErrExpectationNotFound
+	}
+	return
+}
+
+// waitState reports the matched count of the expectation with the given ID
+// and whether it reached count; found is false when the expectation is gone.
+// changed is the channel to wait on next, read under the same lock as the count.
+func (s *Store) waitState(id string, count int) (matchedCount int, met bool, found bool, changed <-chan struct{}) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	e, ok := s.findByID(id)
+	if !ok {
+		return 0, false, false, nil
+	}
+	// changed is read under the same lock as the count, so no signal can slip between them.
+	return e.MatchedCount, e.MatchedCount >= count, true, s.changed
+}
+
+// Waiting returns how many waiters are currently blocked in Wait.
+func (s *Store) Waiting() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.waiting
+}
+
+// signalChangedLocked wakes every waiter: the channel is closed and recreated,
+// so waiters holding the old one wake up and re-read s.changed.
+// Callers must hold s.mu.
+func (s *Store) signalChangedLocked() {
+	close(s.changed)
+	s.changed = make(chan struct{})
 }

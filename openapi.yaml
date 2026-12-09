@@ -34,6 +34,7 @@ paths:
   /api/expectation/{id}:
     get:
       summary: Check if an expectation was matched
+      description: "With `wait` (and optionally `count`) blocks until the expectation matched `count` times in total; otherwise answers at once. A wait that ends without reaching `count` answers 200 with `timed_out: true` and the `X-Mock-Server: timed-out` header."
       operationId: checkExpectation
       parameters:
         - name: id
@@ -42,17 +43,34 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: wait
+          in: query
+          required: false
+          description: Block until the expectation matched `count` times. A Go duration like `10s`; a bare number is not seconds. At most 60s.
+          schema:
+            type: string
+            example: 10s
+        - name: count
+          in: query
+          required: false
+          description: Total matches to wait for, counted since creation. Requires `wait` longer than 0; at most the expectation's `times`.
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
       responses:
         '200':
-          description: Match status
+          description: Match status; `timed_out` is set when the wait ended without reaching `count`
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/MatchStatus'
         '400':
-          description: Missing ID
+          description: Missing ID, or invalid `wait`/`count`
         '404':
-          description: Expectation not found
+          description: Expectation not found (or removed, cleared or replaced during the wait)
+        '503':
+          description: Too many waits already blocking (at most 64)
     delete:
       summary: Remove an expectation
       operationId: removeExpectation
@@ -225,6 +243,9 @@ components:
           type: boolean
         matched_count:
           type: integer
+        timed_out:
+          type: boolean
+          description: Set when a wait ended without reaching the requested count
     HistoryEntry:
       type: object
       properties:
