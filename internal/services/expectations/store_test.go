@@ -324,7 +324,7 @@ func TestStore_RecordMatch_Concurrent(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := 0; j < 20; j++ {
-				s.RecordMatch(e)
+				s.RecordMatch(e, nil)
 			}
 		}()
 	}
@@ -443,7 +443,7 @@ func TestStore_FindMatch_Times(t *testing.T) {
 			got, ok := s.FindMatch("GET", "/x", "")
 			require.True(t, ok)
 			require.Equal(t, "boom", got.MockResponse)
-			s.RecordMatch(got)
+			s.RecordMatch(got, nil)
 		}
 
 		got, ok := s.FindMatch("GET", "/x", "")
@@ -457,7 +457,7 @@ func TestStore_FindMatch_Times(t *testing.T) {
 
 		got, ok := s.FindMatch("GET", "/x", "")
 		require.True(t, ok)
-		s.RecordMatch(got)
+		s.RecordMatch(got, nil)
 
 		_, ok = s.FindMatch("GET", "/x", "")
 		require.False(t, ok)
@@ -470,7 +470,7 @@ func TestStore_FindMatch_Times(t *testing.T) {
 		for range 5 {
 			got, ok := s.FindMatch("GET", "/x", "")
 			require.True(t, ok)
-			s.RecordMatch(got)
+			s.RecordMatch(got, nil)
 		}
 	})
 
@@ -480,7 +480,7 @@ func TestStore_FindMatch_Times(t *testing.T) {
 
 		got, ok := s.FindMatch("GET", "/x", "")
 		require.True(t, ok)
-		s.RecordMatch(got)
+		s.RecordMatch(got, nil)
 
 		listed := s.DumpAvailableExpectations()
 		require.Len(t, listed, 1)
@@ -494,7 +494,7 @@ func TestStore_UpdateExpectation_TimesRaiseReEnables(t *testing.T) {
 
 	got, ok := s.FindMatch("GET", "/x", "")
 	require.True(t, ok)
-	s.RecordMatch(got)
+	s.RecordMatch(got, nil)
 
 	_, ok = s.FindMatch("GET", "/x", "")
 	require.False(t, ok)
@@ -506,7 +506,7 @@ func TestStore_UpdateExpectation_TimesRaiseReEnables(t *testing.T) {
 
 	got, ok = s.FindMatch("GET", "/x", "")
 	require.True(t, ok)
-	s.RecordMatch(got)
+	s.RecordMatch(got, nil)
 
 	_, ok = s.FindMatch("GET", "/x", "")
 	require.False(t, ok)
@@ -518,7 +518,7 @@ func TestStore_ReplaceExpectations_TimesRestarts(t *testing.T) {
 
 	got, ok := s.FindMatch("GET", "/x", "")
 	require.True(t, ok)
-	s.RecordMatch(got)
+	s.RecordMatch(got, nil)
 
 	_, ok = s.FindMatch("GET", "/x", "")
 	require.False(t, ok)

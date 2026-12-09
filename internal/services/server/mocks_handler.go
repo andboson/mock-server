@@ -50,9 +50,6 @@ func (h *Server) ServeMocks(w http.ResponseWriter, r *http.Request) {
 
 	// Attempt to match
 	exp, found := h.store.FindMatch(r.Method, r.URL.Path, bodyStr)
-	if found {
-		h.store.RecordMatch(exp)
-	}
 
 	// Create history item
 	// We pass a dereferenced request (copy), but since we restored the body, it can be read again.
@@ -62,6 +59,7 @@ func (h *Server) ServeMocks(w http.ResponseWriter, r *http.Request) {
 		r.URL.Host = r.Host
 	}
 
+	var item *models.HistoryItem
 	histItem, err := models.HistoryItemFromHTTPRequest(*r)
 	if err != nil {
 		log.Printf("Failed to create history item: %v", err)
@@ -72,7 +70,15 @@ func (h *Server) ServeMocks(w http.ResponseWriter, r *http.Request) {
 			histItem.ExpectationID = exp.ID.String()
 			histItem.ExpectationName = exp.Name
 		}
-		h.store.AddHistory(*histItem)
+		item = histItem
+	}
+
+	// A match is recorded together with its history entry under a single store
+	// lock, so a waiter released by the count can already read the entry.
+	if found {
+		h.store.RecordMatch(exp, item)
+	} else if item != nil {
+		h.store.AddHistory(*item)
 	}
 
 	if !found {

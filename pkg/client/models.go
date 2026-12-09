@@ -37,6 +37,9 @@ type ExpectationID struct {
 type MatchStatus struct {
 	Matched      bool `json:"matched"`
 	MatchedCount int  `json:"matched_count"`
+	// TimedOut is set when a wait ended without reaching the requested count;
+	// check it, not Matched, to know whether WaitForExpectation succeeded.
+	TimedOut bool `json:"timed_out,omitempty"`
 }
 
 // HistoryEntry is a request received by the mock server.

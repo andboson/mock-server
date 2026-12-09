@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -240,4 +241,52 @@ func Test_Client_ReplaceExpectations_NilSendsEmptyArray(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Empty(t, ids)
+}
+
+func Test_Client_WaitForExpectation_Satisfied(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodGet, r.Method)
+		assert.Equal(t, "/api/expectation/abc", r.URL.Path)
+		assert.Equal(t, "10s", r.URL.Query().Get("wait"))
+		assert.Equal(t, "2", r.URL.Query().Get("count"))
+
+		w.Header().Set("Content-Type", "application/json")
+		err := json.NewEncoder(w).Encode(MatchStatus{Matched: true, MatchedCount: 2})
+		require.NoError(t, err)
+	}))
+	defer server.Close()
+
+	st, err := New(server.URL, nil).WaitForExpectation(t.Context(), "abc", 10*time.Second, 2)
+
+	require.NoError(t, err)
+	assert.True(t, st.Matched)
+	assert.Equal(t, 2, st.MatchedCount)
+	assert.False(t, st.TimedOut)
+}
+
+func Test_Client_WaitForExpectation_TimeoutIsNotAnError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Mock-Server", "timed-out")
+		w.Header().Set("Content-Type", "application/json")
+		err := json.NewEncoder(w).Encode(MatchStatus{Matched: true, MatchedCount: 1, TimedOut: true})
+		require.NoError(t, err)
+	}))
+	defer server.Close()
+
+	st, err := New(server.URL, nil).WaitForExpectation(t.Context(), "abc", 500*time.Millisecond, 2)
+
+	require.NoError(t, err)
+	assert.True(t, st.TimedOut)
+	assert.True(t, st.Matched) // matched keeps its meaning; TimedOut tells the wait result
+	assert.Equal(t, 1, st.MatchedCount)
+}
+
+func Test_Client_WaitForExpectation_InvalidArgs(t *testing.T) {
+	c := New("http://127.0.0.1:1", nil) // nothing listens; the args are rejected before any request
+
+	_, err := c.WaitForExpectation(t.Context(), "abc", 0, 1)
+	require.Error(t, err)
+
+	_, err = c.WaitForExpectation(t.Context(), "abc", time.Second, 0)
+	require.Error(t, err)
 }

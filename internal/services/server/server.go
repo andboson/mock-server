@@ -23,6 +23,8 @@ type Server struct {
 	server  *http.Server
 	store   *expectations.Store
 
+	shutdownCh chan struct{} // closed by Stop to release pending waits
+
 	tpls *templates.Templates
 }
 
@@ -35,9 +37,10 @@ func NewServer(addr string, tpls *templates.Templates, store *expectations.Store
 	}
 
 	s := &Server{
-		tpls:    tpls,
-		address: addr,
-		store:   store,
+		tpls:       tpls,
+		shutdownCh: make(chan struct{}),
+		address:    addr,
+		store:      store,
 		server: &http.Server{
 			Handler:           mux,
 			ReadHeaderTimeout: 10 * time.Second,
@@ -80,6 +83,7 @@ func (s *Server) Start() error {
 }
 
 func (s *Server) Stop(ctx context.Context) error {
+	close(s.shutdownCh) // release pending waits so they can answer; Shutdown then drains them
 	return s.server.Shutdown(ctx)
 }
 

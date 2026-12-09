@@ -187,7 +187,7 @@ The server provides a REST API to manage expectations dynamically.
 ### Endpoints
 
 - `POST /api/expectation`: Add a new expectation.
-- `GET /api/expectation/{id}`: Check if an expectation was matched. Returns `{"matched": boolean, "matched_count": integer}` indicating whether the expectation was ever matched and how many times.
+- `GET /api/expectation/{id}`: Check if an expectation was matched. Returns `{"matched": boolean, "matched_count": integer}` indicating whether the expectation was ever matched and how many times. With `?wait=<duration>` (and optionally `?count=<n>`, default 1) it blocks until the expectation matched `count` times in total - see [Waiting for asynchronous calls](#waiting-for-asynchronous-calls).
 - `PUT /api/expectation/{id}`: Update an existing expectation. The ID and match count are preserved.
 - `DELETE /api/expectation/{id}`: Remove an expectation.
 - `GET /api/expectations`: Get all registered expectations (includes `matched_count` for each).
@@ -199,6 +199,12 @@ The server provides a REST API to manage expectations dynamically.
 Paths under `/api/expectation`, `/api/expectations` and `/api/history` are reserved for this API and can't be mocked.
 
 `POST` and `PUT` accept only the fields listed under [Expectation Format](#expectation-format), plus `id`, a UUID that is ignored, so that an exported expectation can be sent back. An unknown field, an invalid regex or a file mock response that can't be loaded returns `400` with the reason.
+
+### Waiting for asynchronous calls
+
+Webhooks, queues and background jobs call the upstream after the triggering action returns, so `GET /api/expectation/{id}?wait=10s&count=1` blocks until the expectation matched `count` times in total (default 1, counted since creation) instead of sleeping in a loop. `wait` is a Go duration like `10s` or `500ms`, at most 60s; a bare number is rejected (a unit is required). A wait is released when a matching request is received - before its `delay_ms` - and the history entry is already written when it returns. Removing, clearing or replacing the expectation ends the wait with `404`; updating it keeps waiting.
+
+If the wait ends without reaching `count` (deadline or server shutdown) the response is `200` with the usual body plus `"timed_out": true` and the header `X-Mock-Server: timed-out`. `matched` keeps meaning `matched_count > 0`, so check `timed_out`, not `matched`, to know whether the wait succeeded. At most 64 waits block at once; the next request that would block gets `503`. A shorter `http.Client.Timeout` (or the Go client's `timeout` argument) cuts the wait off earlier.
 
 ### OpenAPI Specification
 
@@ -256,5 +262,19 @@ func main() {
 ```
 
 Between tests, `c.GetHistory(ctx)` returns the requests the server received, and `c.ClearHistory(ctx)` / `c.ClearExpectations(ctx)` reset it.
+
+To wait for an asynchronous call instead of polling, use `c.WaitForExpectation(ctx, id, timeout, count)`:
+
+```go
+status, err := c.WaitForExpectation(ctx, idResp.ID, 10*time.Second, 1)
+if err != nil {
+	log.Fatalf("Failed to wait: %v", err)
+}
+if status.TimedOut {
+	log.Fatalf("Expectation not matched in time (matched %d times)", status.MatchedCount)
+}
+```
+
+A timeout is not an error: check `status.TimedOut`, not `status.Matched`. A shorter `http.Client.Timeout` cuts the wait off earlier.
 
 
