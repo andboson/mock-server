@@ -1,2 +1,2 @@
 # flow settings, read from the base branch
-review_command: omp --model spash/qwen3.6-35b
+review_command: omp --model spash/qwen4-35b-ora
