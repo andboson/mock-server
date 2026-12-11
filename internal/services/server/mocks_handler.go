@@ -49,7 +49,7 @@ func (h *Server) ServeMocks(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Attempt to match
-	exp, found := h.store.FindMatch(r.Method, r.URL.Path, bodyStr)
+	exp, found := h.store.FindMatch(r.Method, r.URL.Path, bodyStr, r.Header)
 
 	// Create history item
 	// We pass a dereferenced request (copy), but since we restored the body, it can be read again.
@@ -87,8 +87,8 @@ func (h *Server) ServeMocks(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = fmt.Fprintf(w, "mock-server: no expectation matched %s %s\n", r.Method, r.URL.Path)
 
-		if misses := h.store.FindNearMisses(r.Method, r.URL.Path, bodyStr, maxNearMisses); len(misses) > 0 {
-			_, _ = fmt.Fprintln(w, "near misses (method and path match, body does not):")
+		if misses := h.store.FindNearMisses(r.Method, r.URL.Path, bodyStr, r.Header, maxNearMisses); len(misses) > 0 {
+			_, _ = fmt.Fprintln(w, "near misses (method and path match, body or headers do not):")
 			for _, m := range misses {
 				if m.Name != "" {
 					_, _ = fmt.Fprintf(w, "- id: %s (name: %s)\n", m.ID, sanitizeName(m.Name))

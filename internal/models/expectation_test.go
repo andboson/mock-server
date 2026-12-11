@@ -1,6 +1,7 @@
 package models
 
 import (
+	"net/http"
 	"os"
 	"testing"
 
@@ -121,6 +122,27 @@ func TestExpectation_Compile(t *testing.T) {
 				Path:        strPtr("/test"),
 				Request:     strPtr(""),
 				RequestJSON: JSONMessage(`{"a":1}`),
+			},
+			wantErr: true,
+		},
+		{
+			name: "valid request_headers",
+			expectation: &Expectation{
+				Path: strPtr("/test"),
+				RequestHeaders: map[string]string{
+					"X-Exact":    "value",
+					"X-Present":  "*",
+					"X-Regex":    `re:^v[0-9]+$`,
+					"X-Optional": "",
+				},
+			},
+			wantErr: false,
+		},
+		{
+			name: "invalid request_headers regex",
+			expectation: &Expectation{
+				Path:           strPtr("/test"),
+				RequestHeaders: map[string]string{"X-Bad": "re:["},
 			},
 			wantErr: true,
 		},
@@ -428,7 +450,7 @@ func TestExpectation_Match(t *testing.T) {
 			err := tt.expectation.Compile()
 			require.NoError(t, err)
 
-			got := tt.expectation.Match(tt.method, tt.path, tt.body)
+			got := tt.expectation.Match(tt.method, tt.path, tt.body, nil)
 			require.Equal(t, tt.want, got)
 		})
 	}
@@ -501,7 +523,118 @@ func TestExpectation_Match_RequestJSON(t *testing.T) {
 				RequestJSON: JSONMessage(tt.requestJSON),
 			}
 			require.NoError(t, e.Compile())
-			require.Equal(t, tt.want, e.Match("POST", "/test", tt.body))
+			require.Equal(t, tt.want, e.Match("POST", "/test", tt.body, nil))
+		})
+	}
+}
+
+func TestExpectation_Match_RequestHeaders(t *testing.T) {
+	tests := []struct {
+		name        string
+		expectation Expectation
+		headers     http.Header
+		want        bool
+	}{
+		{
+			name:        "absent request_headers never constrains",
+			expectation: Expectation{Method: strPtr("POST"), Path: strPtr("/x")},
+			headers:     http.Header{"X-Tenant": {"acme"}},
+			want:        true,
+		},
+		{
+			name:        "empty request_headers never constrains",
+			expectation: Expectation{Method: strPtr("POST"), Path: strPtr("/x"), RequestHeaders: map[string]string{}},
+			want:        true,
+		},
+		{
+			name:        "exact match",
+			expectation: Expectation{Method: strPtr("POST"), Path: strPtr("/x"), RequestHeaders: map[string]string{"X-Tenant": "acme"}},
+			headers:     http.Header{"X-Tenant": {"acme"}},
+			want:        true,
+		},
+		{
+			name:        "exact match on value is case sensitive",
+			expectation: Expectation{Method: strPtr("POST"), Path: strPtr("/x"), RequestHeaders: map[string]string{"X-Tenant": "acme"}},
+			headers:     http.Header{"X-Tenant": {"ACME"}},
+			want:        false,
+		},
+		{
+			name:        "header name match is case insensitive",
+			expectation: Expectation{Method: strPtr("POST"), Path: strPtr("/x"), RequestHeaders: map[string]string{"x-tenant": "acme"}},
+			headers:     http.Header{"X-Tenant": {"acme"}},
+			want:        true,
+		},
+		{
+			name:        "star requires presence",
+			expectation: Expectation{Method: strPtr("POST"), Path: strPtr("/x"), RequestHeaders: map[string]string{"Authorization": "*"}},
+			headers:     http.Header{"Authorization": {"Bearer anything"}},
+			want:        true,
+		},
+		{
+			name:        "star fails when header missing",
+			expectation: Expectation{Method: strPtr("POST"), Path: strPtr("/x"), RequestHeaders: map[string]string{"Authorization": "*"}},
+			headers:     http.Header{},
+			want:        false,
+		},
+		{
+			name:        "re prefix matches the value against the regex",
+			expectation: Expectation{Method: strPtr("POST"), Path: strPtr("/x"), RequestHeaders: map[string]string{"X-Version": `re:^v[0-9]+$`}},
+			headers:     http.Header{"X-Version": {"v2"}},
+			want:        true,
+		},
+		{
+			name:        "re prefix fails when no value matches",
+			expectation: Expectation{Method: strPtr("POST"), Path: strPtr("/x"), RequestHeaders: map[string]string{"X-Version": `re:^v[0-9]+$`}},
+			headers:     http.Header{"X-Version": {"beta"}},
+			want:        false,
+		},
+		{
+			name:        "empty rule is not required and a missing header passes",
+			expectation: Expectation{Method: strPtr("POST"), Path: strPtr("/x"), RequestHeaders: map[string]string{"X-Optional": ""}},
+			headers:     http.Header{},
+			want:        true,
+		},
+		{
+			name:        "empty rule imposes no constraint when present",
+			expectation: Expectation{Method: strPtr("POST"), Path: strPtr("/x"), RequestHeaders: map[string]string{"X-Optional": ""}},
+			headers:     http.Header{"X-Optional": {"anything"}},
+			want:        true,
+		},
+		{
+			name:        "missing header fails the match",
+			expectation: Expectation{Method: strPtr("POST"), Path: strPtr("/x"), RequestHeaders: map[string]string{"X-Tenant": "acme"}},
+			headers:     http.Header{},
+			want:        false,
+		},
+		{
+			name:        "repeated header: any value matching satisfies the rule",
+			expectation: Expectation{Method: strPtr("POST"), Path: strPtr("/x"), RequestHeaders: map[string]string{"X-Tag": "b"}},
+			headers:     http.Header{"X-Tag": {"a", "b", "c"}},
+			want:        true,
+		},
+		{
+			name:        "repeated header: none matching fails",
+			expectation: Expectation{Method: strPtr("POST"), Path: strPtr("/x"), RequestHeaders: map[string]string{"X-Tag": "d"}},
+			headers:     http.Header{"X-Tag": {"a", "b"}},
+			want:        false,
+		},
+		{
+			name:        "every rule must match",
+			expectation: Expectation{Method: strPtr("POST"), Path: strPtr("/x"), RequestHeaders: map[string]string{"X-Tenant": "acme", "Authorization": "*"}},
+			headers:     http.Header{"X-Tenant": {"acme"}},
+			want:        false,
+		},
+		{
+			name:        "all rules match",
+			expectation: Expectation{Method: strPtr("POST"), Path: strPtr("/x"), RequestHeaders: map[string]string{"X-Tenant": "acme", "Authorization": "*"}},
+			headers:     http.Header{"X-Tenant": {"acme"}, "Authorization": {"Bearer x"}},
+			want:        true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.NoError(t, tt.expectation.Compile())
+			require.Equal(t, tt.want, tt.expectation.Match("POST", "/x", "", tt.headers))
 		})
 	}
 }
@@ -635,25 +768,31 @@ func TestExpectation_IncrementMatchedCount(t *testing.T) {
 func TestExpectation_NearMiss(t *testing.T) {
 	sp := func(s string) *string { return &s }
 	tests := []struct {
-		name string
-		e    Expectation
-		body string
-		want bool
+		name    string
+		e       Expectation
+		body    string
+		headers http.Header
+		want    bool
 	}{
-		{"body differs", Expectation{Method: sp("POST"), Path: sp("/a"), Request: sp("x")}, "b", true},
-		{"body matches", Expectation{Method: sp("POST"), Path: sp("/a"), Request: sp("b")}, "b", false},
-		{"method differs", Expectation{Method: sp("GET"), Path: sp("/a"), Request: sp("x")}, "b", false},
-		{"path differs", Expectation{Method: sp("POST"), Path: sp("/z"), Request: sp("x")}, "b", false},
-		{"no request", Expectation{Method: sp("POST"), Path: sp("/a")}, "b", false},
-		{"wildcard request", Expectation{Method: sp("POST"), Path: sp("/a"), Request: sp("*")}, "b", false},
-		{"request_json body not JSON", Expectation{Method: sp("POST"), Path: sp("/a"), RequestJSON: JSONMessage(`{"a":1}`)}, "b", true},
-		{"request_json body differs", Expectation{Method: sp("POST"), Path: sp("/a"), RequestJSON: JSONMessage(`{"a":1}`)}, `{"a":2}`, true},
-		{"request_json body matches", Expectation{Method: sp("POST"), Path: sp("/a"), RequestJSON: JSONMessage(`{"a":1}`)}, `{"a":1,"x":2}`, false},
+		{"body differs", Expectation{Method: sp("POST"), Path: sp("/a"), Request: sp("x")}, "b", nil, true},
+		{"body matches", Expectation{Method: sp("POST"), Path: sp("/a"), Request: sp("b")}, "b", nil, false},
+		{"method differs", Expectation{Method: sp("GET"), Path: sp("/a"), Request: sp("x")}, "b", nil, false},
+		{"path differs", Expectation{Method: sp("POST"), Path: sp("/z"), Request: sp("x")}, "b", nil, false},
+		{"no request", Expectation{Method: sp("POST"), Path: sp("/a")}, "b", nil, false},
+		{"wildcard request", Expectation{Method: sp("POST"), Path: sp("/a"), Request: sp("*")}, "b", nil, false},
+		{"request_json body not JSON", Expectation{Method: sp("POST"), Path: sp("/a"), RequestJSON: JSONMessage(`{"a":1}`)}, "b", nil, true},
+		{"request_json body differs", Expectation{Method: sp("POST"), Path: sp("/a"), RequestJSON: JSONMessage(`{"a":1}`)}, `{"a":2}`, nil, true},
+		{"request_json body matches", Expectation{Method: sp("POST"), Path: sp("/a"), RequestJSON: JSONMessage(`{"a":1}`)}, `{"a":1,"x":2}`, nil, false},
+		{"header missing", Expectation{Method: sp("POST"), Path: sp("/a"), RequestHeaders: map[string]string{"X-Tenant": "acme"}}, "b", nil, true},
+		{"header differs", Expectation{Method: sp("POST"), Path: sp("/a"), RequestHeaders: map[string]string{"X-Tenant": "acme"}}, "b", http.Header{"X-Tenant": {"globex"}}, true},
+		{"header matches", Expectation{Method: sp("POST"), Path: sp("/a"), RequestHeaders: map[string]string{"X-Tenant": "acme"}}, "b", http.Header{"X-Tenant": {"acme"}}, false},
+		{"header not required and missing", Expectation{Method: sp("POST"), Path: sp("/a"), RequestHeaders: map[string]string{"X-Optional": ""}}, "b", nil, false},
+		{"body and headers differ", Expectation{Method: sp("POST"), Path: sp("/a"), Request: sp("x"), RequestHeaders: map[string]string{"X-Tenant": "acme"}}, "b", nil, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			require.NoError(t, tt.e.Compile())
-			require.Equal(t, tt.want, tt.e.NearMiss("POST", "/a", tt.body))
+			require.Equal(t, tt.want, tt.e.NearMiss("POST", "/a", tt.body, tt.headers))
 		})
 	}
 }

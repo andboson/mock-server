@@ -7,7 +7,7 @@ info:
 
     A request to any other path that no expectation matches gets `404` with the header
     `X-Mock-Server: unmatched` and a plain-text body naming the method and path, followed by up to 5
-    near misses (expectations whose method and path match but whose body does not) listed by `id`, with the expectation's `name` when it has one.
+    near misses (expectations whose method and path match but whose body or headers do not) listed by `id`, with the expectation's `name` when it has one.
     The expectation's regex is never shown.
 paths:
   /api/expectation:
@@ -177,6 +177,11 @@ components:
           type: string
         request_json:
           description: JSON value for recursive subset matching of the request body (objects match recursively, arrays need the same length and order, numbers compare by value); cannot be combined with request
+        request_headers:
+          type: object
+          additionalProperties:
+            type: string
+          description: Optional request header match rules; every entry must match. A bare string is an exact value match, `*` requires presence, `re:<regex>` matches the value against a regex, empty string means not required; names compare case-insensitively, a header missing from the request fails the match unless not required, and any value of a repeated header satisfies the rule
         status:
           type: integer
         headers:
@@ -215,6 +220,11 @@ components:
           description: Regex for request body matching
         request_json:
           description: JSON value for recursive subset matching of the request body (objects match recursively, arrays need the same length and order, numbers compare by value); cannot be combined with request
+        request_headers:
+          type: object
+          additionalProperties:
+            type: string
+          description: Optional request header match rules; every entry must match. A bare string is an exact value match, `*` requires presence, `re:<regex>` matches the value against a regex, empty string means not required; names compare case-insensitively, a header missing from the request fails the match unless not required, and any value of a repeated header satisfies the rule
         status:
           type: integer
           default: 200

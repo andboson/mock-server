@@ -7,30 +7,32 @@ import (
 
 // Expectation represents a registered mock expectation.
 type Expectation struct {
-	ID           string            `json:"id"`
-	Name         string            `json:"name,omitempty"`
-	MatchedCount int               `json:"matched_count"`
-	Method       string            `json:"method"`
-	Path         string            `json:"path"`
-	Request      string            `json:"request"`                // Regex for request body matching
-	RequestJSON  json.RawMessage   `json:"request_json,omitempty"` // JSON value for subset body matching; cannot be combined with Request
-	StatusCode   int               `json:"status"`
-	Headers      map[string]string `json:"headers"`
-	MockResponse string            `json:"mock"` // Response body or @filename
-	DelayMS      int               `json:"delay_ms,omitempty"`
+	ID             string            `json:"id"`
+	Name           string            `json:"name,omitempty"`
+	MatchedCount   int               `json:"matched_count"`
+	Method         string            `json:"method"`
+	Path           string            `json:"path"`
+	Request        string            `json:"request"`                   // Regex for request body matching
+	RequestJSON    json.RawMessage   `json:"request_json,omitempty"`    // JSON value for subset body matching; cannot be combined with Request
+	RequestHeaders map[string]string `json:"request_headers,omitempty"` // Header name → rule: exact value, "*" present, "re:<regex>", "" not required
+	StatusCode     int               `json:"status"`
+	Headers        map[string]string `json:"headers"`
+	MockResponse   string            `json:"mock"` // Response body or @filename
+	DelayMS        int               `json:"delay_ms,omitempty"`
 }
 
 // ExpectationCreate represents the payload to create a new expectation.
 type ExpectationCreate struct {
-	Name         string            `json:"name,omitempty"`
-	Method       string            `json:"method"`
-	Path         string            `json:"path"`
-	Request      string            `json:"request,omitempty"`      // Regex for request body matching
-	RequestJSON  json.RawMessage   `json:"request_json,omitempty"` // JSON value for subset body matching; cannot be combined with Request
-	StatusCode   int               `json:"status,omitempty"`
-	Headers      map[string]string `json:"headers,omitempty"`
-	MockResponse string            `json:"mock,omitempty"`     // Response body or @filename
-	DelayMS      int               `json:"delay_ms,omitempty"` // 0..60000
+	Name           string            `json:"name,omitempty"`
+	Method         string            `json:"method"`
+	Path           string            `json:"path"`
+	Request        string            `json:"request,omitempty"`         // Regex for request body matching
+	RequestJSON    json.RawMessage   `json:"request_json,omitempty"`    // JSON value for subset body matching; cannot be combined with Request
+	RequestHeaders map[string]string `json:"request_headers,omitempty"` // Header name → rule: exact value, "*" present, "re:<regex>", "" not required
+	StatusCode     int               `json:"status,omitempty"`
+	Headers        map[string]string `json:"headers,omitempty"`
+	MockResponse   string            `json:"mock,omitempty"`     // Response body or @filename
+	DelayMS        int               `json:"delay_ms,omitempty"` // 0..60000
 }
 
 // ExpectationID response when an expectation is created.

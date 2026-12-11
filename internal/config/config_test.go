@@ -1,6 +1,7 @@
 package config
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -97,6 +98,37 @@ func TestLoadExpectationsFromFile_Times(t *testing.T) {
 	})
 }
 
+func TestLoadExpectationsFromFile_RequestHeaders(t *testing.T) {
+	t.Run("yaml", func(t *testing.T) {
+		yamlFile := filepath.Join(t.TempDir(), "expectations.yaml")
+		yamlData := "- method: POST\n  path: /orders\n  status: 201\n  mock: ok\n  request_headers:\n    X-Tenant: acme\n    Authorization: '*'\n    X-Version: 're:^v[0-9]+$'\n    X-Optional: ''\n"
+		require.NoError(t, os.WriteFile(yamlFile, []byte(yamlData), 0o644))
+
+		c := &Config{}
+		require.NoError(t, c.LoadExpectationsFromFile(yamlFile))
+		require.Len(t, c.Expectations(), 1)
+		e := c.Expectations()[0]
+		require.Equal(t, map[string]string{"X-Tenant": "acme", "Authorization": "*", "X-Version": `re:^v[0-9]+$`, "X-Optional": ""}, e.RequestHeaders)
+		require.NoError(t, e.Compile())
+		require.True(t, e.Match("POST", "/orders", "", http.Header{"X-Tenant": {"acme"}, "Authorization": {"Bearer x"}, "X-Version": {"v2"}}))
+		require.False(t, e.Match("POST", "/orders", "", http.Header{"X-Tenant": {"acme"}}))
+	})
+
+	t.Run("json", func(t *testing.T) {
+		jsonFile := filepath.Join(t.TempDir(), "expectations.json")
+		jsonData := `[{"method":"POST","path":"/orders","status":201,"mock":"ok","request_headers":{"X-Tenant":"acme","Authorization":"*"}}]`
+		require.NoError(t, os.WriteFile(jsonFile, []byte(jsonData), 0o644))
+
+		c := &Config{}
+		require.NoError(t, c.LoadExpectationsFromFile(jsonFile))
+		require.Len(t, c.Expectations(), 1)
+		e := c.Expectations()[0]
+		require.NoError(t, e.Compile())
+		require.True(t, e.Match("POST", "/orders", "", http.Header{"X-Tenant": {"acme"}, "Authorization": {"Bearer x"}}))
+		require.False(t, e.Match("POST", "/orders", "", http.Header{"X-Tenant": {"acme"}}))
+	})
+}
+
 func TestLoadExpectationsFromFile_RequestJSON(t *testing.T) {
 	t.Run("yaml", func(t *testing.T) {
 		yamlFile := filepath.Join(t.TempDir(), "expectations.yaml")
@@ -109,8 +141,8 @@ func TestLoadExpectationsFromFile_RequestJSON(t *testing.T) {
 		e := c.Expectations()[0]
 		require.JSONEq(t, `{"amount":100,"currency":"usd"}`, string(e.RequestJSON))
 		require.NoError(t, e.Compile())
-		require.True(t, e.Match("POST", "/orders", `{"amount":100,"currency":"usd","note":"rush"}`))
-		require.False(t, e.Match("POST", "/orders", `{"amount":101}`))
+		require.True(t, e.Match("POST", "/orders", `{"amount":100,"currency":"usd","note":"rush"}`, nil))
+		require.False(t, e.Match("POST", "/orders", `{"amount":101}`, nil))
 	})
 
 	t.Run("json", func(t *testing.T) {
@@ -124,8 +156,8 @@ func TestLoadExpectationsFromFile_RequestJSON(t *testing.T) {
 		e := c.Expectations()[0]
 		require.JSONEq(t, `{"amount":100,"currency":"usd"}`, string(e.RequestJSON))
 		require.NoError(t, e.Compile())
-		require.True(t, e.Match("POST", "/orders", `{"currency":"usd","amount":100}`))
-		require.False(t, e.Match("POST", "/orders", `{"amount":101}`))
+		require.True(t, e.Match("POST", "/orders", `{"currency":"usd","amount":100}`, nil))
+		require.False(t, e.Match("POST", "/orders", `{"amount":101}`, nil))
 	})
 }
 

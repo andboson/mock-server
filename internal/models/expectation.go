@@ -24,10 +24,11 @@ type Expectation struct {
 	Times        *int      `json:"times,omitempty" yaml:"times,omitempty"` // match at most this many requests; nil means unlimited
 
 	// Request matching criteria
-	Method      *string     `json:"method,omitempty" yaml:"method,omitempty"`
-	Path        *string     `json:"path,omitempty" yaml:"path,omitempty"`
-	Request     *string     `json:"request,omitempty" yaml:"request,omitempty"`
-	RequestJSON JSONMessage `json:"request_json,omitempty" yaml:"request_json,omitempty"` // JSON value for recursive subset matching of the body; cannot be combined with Request
+	Method         *string           `json:"method,omitempty" yaml:"method,omitempty"`
+	Path           *string           `json:"path,omitempty" yaml:"path,omitempty"`
+	Request        *string           `json:"request,omitempty" yaml:"request,omitempty"`
+	RequestJSON    JSONMessage       `json:"request_json,omitempty" yaml:"request_json,omitempty"`       // JSON value for recursive subset matching of the body; cannot be combined with Request
+	RequestHeaders map[string]string `json:"request_headers,omitempty" yaml:"request_headers,omitempty"` // optional request header rules: bare string exact match, "*" presence, "re:" regex, "" not required
 
 	// Response details
 	StatusCode      int               `json:"status" yaml:"status"`
@@ -40,6 +41,15 @@ type Expectation struct {
 	// Compiled regex patterns for matching
 	pathRegex    *regexp.Regexp
 	requestRegex *regexp.Regexp
+	headerRules  []headerRule
+}
+
+// headerRule is one compiled request_headers entry.
+type headerRule struct {
+	name    string         // lowercased header name
+	present bool           // "*" rule: the header must be present, its value unconstrained
+	exact   string         // bare string rule: a value must equal this ("" when the rule is not exact)
+	regex   *regexp.Regexp // "re:" rule: a value must match this
 }
 
 func (e *Expectation) String() string {
@@ -118,11 +128,28 @@ func (e *Expectation) Compile() error {
 		}
 	}
 
+	for name, rule := range e.RequestHeaders {
+		switch {
+		case rule == "":
+			// not required: imposes no constraint
+		case rule == "*":
+			e.headerRules = append(e.headerRules, headerRule{name: strings.ToLower(name), present: true})
+		case strings.HasPrefix(rule, "re:"):
+			reg, err := regexp.Compile(strings.TrimPrefix(rule, "re:"))
+			if err != nil {
+				return fmt.Errorf("compiling request_headers regex for %q: %w", name, err)
+			}
+			e.headerRules = append(e.headerRules, headerRule{name: strings.ToLower(name), regex: reg})
+		default:
+			e.headerRules = append(e.headerRules, headerRule{name: strings.ToLower(name), exact: rule})
+		}
+	}
+
 	return nil
 }
 
 // Match checks if the incoming request details match this Expectation.
-func (e *Expectation) Match(method, path, body string) bool {
+func (e *Expectation) Match(method, path, body string, headers http.Header) bool {
 	if !e.matchMethod(method) {
 		return false
 	}
@@ -139,20 +166,67 @@ func (e *Expectation) Match(method, path, body string) bool {
 		return false
 	}
 
+	if !e.matchRequestHeaders(headers) {
+		return false
+	}
+
 	return true
 }
 
-// NearMiss reports whether method and path match but the request body does not.
-func (e *Expectation) NearMiss(method, path, body string) bool {
+// NearMiss reports whether method and path match but the request body or
+// headers do not.
+func (e *Expectation) NearMiss(method, path, body string, headers http.Header) bool {
 	if !e.matchMethod(method) || !e.matchPath(path) {
 		return false
 	}
 
-	if e.Request != nil && !e.matchRequestBody(method, body) {
-		return true
+	bodyMiss := (e.Request != nil && !e.matchRequestBody(method, body)) ||
+		(e.RequestJSON != nil && !e.matchRequestJSON(body))
+
+	return bodyMiss || !e.matchRequestHeaders(headers)
+}
+
+// matchRequestHeaders reports whether headers satisfy every compiled
+// request_headers rule; with no rules there is no constraint.
+func (e *Expectation) matchRequestHeaders(headers http.Header) bool {
+	for _, rule := range e.headerRules {
+		if !rule.matches(headers) {
+			return false
+		}
 	}
 
-	return e.RequestJSON != nil && !e.matchRequestJSON(body)
+	return true
+}
+
+// matches reports whether headers satisfy this rule: the present rule needs
+// the header to appear at least once, the other rules need at least one of
+// its values to match exactly or against the regex. Header names compare
+// case-insensitively, so any spelling of the name counts.
+func (r headerRule) matches(headers http.Header) bool {
+	for name, values := range headers {
+		if !strings.EqualFold(name, r.name) {
+			continue
+		}
+
+		if r.present {
+			if len(values) > 0 {
+				return true
+			}
+			continue
+		}
+
+		for _, v := range values {
+			if r.regex != nil {
+				if r.regex.MatchString(v) {
+					return true
+				}
+			} else if v == r.exact {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 func (e *Expectation) matchPath(path string) bool {
