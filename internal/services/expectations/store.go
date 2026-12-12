@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"sync"
 	"time"
 
@@ -169,11 +170,11 @@ func (s *Store) appendHistoryLocked(item models.HistoryItem) {
 	}
 }
 
-// FindMatch searches for an expectation that matches the given method, path, and body.
-// When several match, the most recently added wins; expectations that reached
-// their times cap are skipped.
+// FindMatch searches for an expectation that matches the given method, path,
+// body and headers. When several match, the most recently added wins;
+// expectations that reached their times cap are skipped.
 // It returns the matching expectation and true if found, otherwise an empty expectation and false.
-func (s *Store) FindMatch(method, path, body string) (*models.Expectation, bool) {
+func (s *Store) FindMatch(method, path, body string, headers http.Header) (*models.Expectation, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -182,7 +183,7 @@ func (s *Store) FindMatch(method, path, body string) (*models.Expectation, bool)
 		if e.Times != nil && e.MatchedCount >= *e.Times {
 			continue
 		}
-		if e.Match(method, path, body) {
+		if e.Match(method, path, body, headers) {
 			return e, true
 		}
 	}
@@ -190,14 +191,15 @@ func (s *Store) FindMatch(method, path, body string) (*models.Expectation, bool)
 	return nil, false
 }
 
-// FindNearMisses returns up to limit expectations whose method and path match but whose body does not, newest first.
-func (s *Store) FindNearMisses(method, path, body string, limit int) []models.Expectation {
+// FindNearMisses returns up to limit expectations whose method and path match
+// but whose body or headers do not, newest first.
+func (s *Store) FindNearMisses(method, path, body string, headers http.Header, limit int) []models.Expectation {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	var out []models.Expectation
 	for i := len(s.expectations) - 1; i >= 0 && len(out) < limit; i-- {
-		if e := s.expectations[i]; e.NearMiss(method, path, body) {
+		if e := s.expectations[i]; e.NearMiss(method, path, body, headers) {
 			out = append(out, *e)
 		}
 	}

@@ -18,10 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `GET /api/expectation/{id}?wait=<duration>&count=<n>` blocks until the expectation matched `n` times in total (default 1) instead of sleep loops; removing, clearing or replacing the expectation ends the wait with `404`, and a deadline or shutdown ends it with `"timed_out": true` plus the `X-Mock-Server: timed-out` header; at most 64 waits block at once (`503` beyond) and pending waits are answered on shutdown
 - Client method `WaitForExpectation(ctx, id, timeout, count)`; `MatchStatus` gains `TimedOut`
 - Optional `request_json` on an expectation matches the request body as a JSON subset: every key of the expectation must be present with a matching value (objects recursively, arrays with the same length and order, numbers by value); a body that is not valid JSON never matches, and setting both `request_json` and `request` is rejected with `400`
+- Optional `request_headers` on an expectation matches request headers: every entry must match; a bare string is an exact value match, `*` requires the header to be present, a `re:` prefix marks a regex against the value and an empty string means the header is not required; names compare case-insensitively, a header missing from the request fails the match unless not required, any value of a repeated header satisfies the rule, and bad regexes are rejected with `400`; honored in startup config files (YAML and JSON) and the Go client payload
 
 ### Changed
 - **Breaking:** when several expectations match, the newest one wins (it was the first); config-loaded expectations count in load order, and the 404 near-miss list is now newest first
-- **Breaking:** an unmatched request now gets a plain-text `404` body (it was empty) and an `X-Mock-Server: unmatched` header, listing up to 5 near-miss expectations (method and path match, body does not) by `id`
+- **Breaking:** an unmatched request now gets a plain-text `404` body (it was empty) and an `X-Mock-Server: unmatched` header, listing up to 5 near-miss expectations (method and path match, body or headers do not) by `id`
 - `/api/history` and `DELETE /api/expectations` are now reserved API routes and can no longer be mocked
 - **Breaking:** `POST /api/expectation` and `PUT /api/expectation/{id}` reject unknown JSON fields; clients sending extra fields now get `400` naming the field
 

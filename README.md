@@ -4,7 +4,7 @@ A simple, configurable HTTP mock server written in Go. It enables you to define 
 
 ## Features
 
-- **Flexible Matching**: Match requests by HTTP Method, Path (Regex supported), and Body (Regex or JSON subset supported). For GET requests, query parameters are automatically encoded and matched against the request pattern.
+- **Flexible Matching**: Match requests by HTTP Method, Path (Regex supported), Body (Regex or JSON subset supported), and Request Headers (exact, presence or regex). For GET requests, query parameters are automatically encoded and matched against the request pattern.
 - **Custom Responses**: Define the Status Code, Headers, and Body for matched requests.
 - **Match Tracking**: Track how many times each expectation has been matched via the `matched_count` field.
 - **Request History**: View a log of received requests, including timestamps, remote addresses, matching status, and the mock response that was returned.
@@ -41,6 +41,7 @@ Each expectation is an object with the following fields:
 - `request`: Regex to match against the request body. If empty or `*`, matches any body.
   - For GET requests: Query parameters are automatically URL-encoded (e.g., `foo=bar&baz=qux`) and matched against this pattern. Parameter order is normalized for consistent matching.
 - `request_json`: Optional JSON value for subset matching of the request body: every key in the expectation must be present in the body with a matching value. Objects match recursively (extra keys in the body are ignored), arrays must have the same length and order (their elements are matched recursively), numbers compare by value (`1` matches `1.0`), and `null` matches only `null`. A body that is not valid JSON never matches. Cannot be combined with `request`: the API rejects both being set with `400`. Honored in startup config files (YAML and JSON) as well.
+- `request_headers`: Optional map of request header names to match rules; every entry must match (AND). Header names compare case-insensitively. Rules: a bare string is an exact match of the header value; `*` requires the header to be present (value unconstrained); a `re:` prefix marks a regex matched against the value (e.g. `re:^v[0-9]+$`); an empty string means the header is not required (no constraint, a missing header passes). A header missing from the request fails the match unless its rule is `""`. When a header carries several values, the rule is satisfied if any value matches. Absent or empty map means no header constraint. Honored in startup config files (YAML and JSON) as well.
 - `status`: HTTP Status Code to return (e.g., 200, 404). Defaults to 200 if not specified.
 - `headers`: Map of HTTP headers to include in the response.
   - If the `headers` map is empty or omitted entirely, the server automatically uses the request's `Accept` header as the `Content-Type` in the response.
@@ -53,7 +54,7 @@ When several expectations match a request, the **newest** one wins. Expectations
 
 #### Unmatched requests
 
-A request no expectation matches gets `404` with the header `X-Mock-Server: unmatched` and a plain-text body, e.g. `mock-server: no expectation matched POST /v1/charges`. If some expectations match the method and path but not the body, up to 5 of them (newest first) are listed by `id`, with their `name` when they have one (their regex is not shown). The request is still recorded in the history.
+A request no expectation matches gets `404` with the header `X-Mock-Server: unmatched` and a plain-text body, e.g. `mock-server: no expectation matched POST /v1/charges`. If some expectations match the method and path but not the body or headers, up to 5 of them (newest first) are listed by `id`, with their `name` when they have one (their regex is not shown). The request is still recorded in the history.
 
 #### Example `expectations.yaml`
 
@@ -118,6 +119,23 @@ Instead of a regex, match the request body as a JSON subset with `request_json`:
 ```
 
 This matches any JSON body that carries at least these keys with matching values: extra keys are ignored, objects match recursively, arrays need the same length and order, and numbers compare by value. `request_json` cannot be combined with `request` - setting both is rejected with `400`.
+
+#### Header Matching
+
+Tell scenarios apart by request headers (auth, tenant, API version) with `request_headers`:
+
+```yaml
+- method: POST
+  path: /v1/charges
+  request_headers:
+    X-Tenant: acme
+    Authorization: '*'
+    X-Api-Version: 're:^v[0-9]+$'
+  status: 201
+  mock: '{"id": "ch_1"}'
+```
+
+Every entry must match: a bare string is an exact match of the header value, `*` requires the header to be present, `re:<regex>` matches the value against a regex, and `""` means the header is not required. Header names compare case-insensitively; a header missing from the request fails the match unless its rule is `""`; when a header repeats, any value matching satisfies the rule. Quote YAML values like `*` or `re:...`.
 
   
 

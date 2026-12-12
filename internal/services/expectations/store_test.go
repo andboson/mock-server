@@ -212,7 +212,7 @@ func TestStore_FindMatch(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, found := s.FindMatch(tt.method, tt.path, tt.body)
+			got, found := s.FindMatch(tt.method, tt.path, tt.body, nil)
 			if tt.wantMatch {
 				require.True(t, found)
 				require.Equal(t, tt.wantMock, got.MockResponse)
@@ -286,7 +286,7 @@ func TestStore_Concurrency(t *testing.T) {
 
 	go func() {
 		for i := 0; i < 100; i++ {
-			s.FindMatch("GET", "/test", "")
+			s.FindMatch("GET", "/test", "", nil)
 		}
 		done <- true
 	}()
@@ -377,12 +377,12 @@ func TestStore_ClearExpectations(t *testing.T) {
 	p := "/x"
 	require.NoError(t, s.AddExpectation(&models.Expectation{Path: &p}))
 	require.NoError(t, s.AddExpectation(&models.Expectation{Path: &p}))
-	_, ok := s.FindMatch("GET", "/x", "")
+	_, ok := s.FindMatch("GET", "/x", "", nil)
 	require.True(t, ok)
 
 	s.ClearExpectations()
 	require.Empty(t, s.DumpAvailableExpectations())
-	_, ok = s.FindMatch("GET", "/x", "")
+	_, ok = s.FindMatch("GET", "/x", "", nil)
 	require.False(t, ok)
 }
 
@@ -420,7 +420,7 @@ func TestStore_FindMatch_NewestWins(t *testing.T) {
 	require.NoError(t, s.AddExpectation(broad))
 	require.NoError(t, s.AddExpectation(specific))
 
-	got, ok := s.FindMatch("GET", "/api/users", "")
+	got, ok := s.FindMatch("GET", "/api/users", "", nil)
 	require.True(t, ok)
 	require.Equal(t, "specific", got.MockResponse)
 
@@ -428,7 +428,7 @@ func TestStore_FindMatch_NewestWins(t *testing.T) {
 	require.NoError(t, s.UpdateExpectation(broad.ID.String(), &models.Expectation{
 		Method: strPtr("GET"), Path: strPtr("/api/.*"), MockResponse: "broad-updated",
 	}))
-	got, ok = s.FindMatch("GET", "/api/users", "")
+	got, ok = s.FindMatch("GET", "/api/users", "", nil)
 	require.True(t, ok)
 	require.Equal(t, "specific", got.MockResponse)
 }
@@ -440,13 +440,13 @@ func TestStore_FindMatch_Times(t *testing.T) {
 		require.NoError(t, s.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/x"), MockResponse: "boom", Times: new(2)}))
 
 		for range 2 {
-			got, ok := s.FindMatch("GET", "/x", "")
+			got, ok := s.FindMatch("GET", "/x", "", nil)
 			require.True(t, ok)
 			require.Equal(t, "boom", got.MockResponse)
 			s.RecordMatch(got, nil)
 		}
 
-		got, ok := s.FindMatch("GET", "/x", "")
+		got, ok := s.FindMatch("GET", "/x", "", nil)
 		require.True(t, ok)
 		require.Equal(t, "ok", got.MockResponse)
 	})
@@ -455,11 +455,11 @@ func TestStore_FindMatch_Times(t *testing.T) {
 		s := NewStore()
 		require.NoError(t, s.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/x"), Times: new(1)}))
 
-		got, ok := s.FindMatch("GET", "/x", "")
+		got, ok := s.FindMatch("GET", "/x", "", nil)
 		require.True(t, ok)
 		s.RecordMatch(got, nil)
 
-		_, ok = s.FindMatch("GET", "/x", "")
+		_, ok = s.FindMatch("GET", "/x", "", nil)
 		require.False(t, ok)
 	})
 
@@ -468,7 +468,7 @@ func TestStore_FindMatch_Times(t *testing.T) {
 		require.NoError(t, s.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/x")}))
 
 		for range 5 {
-			got, ok := s.FindMatch("GET", "/x", "")
+			got, ok := s.FindMatch("GET", "/x", "", nil)
 			require.True(t, ok)
 			s.RecordMatch(got, nil)
 		}
@@ -478,7 +478,7 @@ func TestStore_FindMatch_Times(t *testing.T) {
 		s := NewStore()
 		require.NoError(t, s.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/x"), Times: new(1)}))
 
-		got, ok := s.FindMatch("GET", "/x", "")
+		got, ok := s.FindMatch("GET", "/x", "", nil)
 		require.True(t, ok)
 		s.RecordMatch(got, nil)
 
@@ -492,11 +492,11 @@ func TestStore_UpdateExpectation_TimesRaiseReEnables(t *testing.T) {
 	s := NewStore()
 	require.NoError(t, s.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/x"), Times: new(1)}))
 
-	got, ok := s.FindMatch("GET", "/x", "")
+	got, ok := s.FindMatch("GET", "/x", "", nil)
 	require.True(t, ok)
 	s.RecordMatch(got, nil)
 
-	_, ok = s.FindMatch("GET", "/x", "")
+	_, ok = s.FindMatch("GET", "/x", "", nil)
 	require.False(t, ok)
 
 	// the update keeps the matched count, so the raised cap allows one more match
@@ -504,11 +504,11 @@ func TestStore_UpdateExpectation_TimesRaiseReEnables(t *testing.T) {
 		Method: new("GET"), Path: new("/x"), Times: new(2),
 	}))
 
-	got, ok = s.FindMatch("GET", "/x", "")
+	got, ok = s.FindMatch("GET", "/x", "", nil)
 	require.True(t, ok)
 	s.RecordMatch(got, nil)
 
-	_, ok = s.FindMatch("GET", "/x", "")
+	_, ok = s.FindMatch("GET", "/x", "", nil)
 	require.False(t, ok)
 }
 
@@ -516,11 +516,11 @@ func TestStore_ReplaceExpectations_TimesRestarts(t *testing.T) {
 	s := NewStore()
 	require.NoError(t, s.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/x"), Times: new(1)}))
 
-	got, ok := s.FindMatch("GET", "/x", "")
+	got, ok := s.FindMatch("GET", "/x", "", nil)
 	require.True(t, ok)
 	s.RecordMatch(got, nil)
 
-	_, ok = s.FindMatch("GET", "/x", "")
+	_, ok = s.FindMatch("GET", "/x", "", nil)
 	require.False(t, ok)
 
 	_, err := s.ReplaceExpectations([]models.Expectation{
@@ -528,7 +528,7 @@ func TestStore_ReplaceExpectations_TimesRestarts(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	_, ok = s.FindMatch("GET", "/x", "")
+	_, ok = s.FindMatch("GET", "/x", "", nil)
 	require.True(t, ok) // the fresh set starts the cap from zero again
 }
 
@@ -549,7 +549,7 @@ func TestStore_FindNearMisses_NewestFirst(t *testing.T) {
 		}))
 	}
 
-	got := s.FindNearMisses("POST", "/x", "zzz", 2)
+	got := s.FindNearMisses("POST", "/x", "zzz", nil, 2)
 	require.Len(t, got, 2)
 	require.Equal(t, "c", got[0].MockResponse)
 	require.Equal(t, "b", got[1].MockResponse)
