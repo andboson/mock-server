@@ -164,6 +164,25 @@ You can easily run the mock server using Docker Compose. A `docker-compose.yaml`
 
     The server will start on port `8081`.
 
+## Parallel Isolation
+
+The server keeps one global set of expectations and one request history. Point several parallel test shards (or agents) at the same instance and they share that state: one shard's setup — or any `DELETE /api/expectations` — wipes expectations the other shards still rely on.
+
+The supported pattern for parallel runs is one mock-server instance per agent or shard, each with its own ephemeral host port:
+
+```bash
+# Host port 0 asks Docker for a free port; the container keeps its
+# default listen address :8081 (override with SERVER_ADDR_HTTP).
+docker run -d -p 0:8081 andboson/mock-server:latest
+
+# Read the assigned host port back, e.g. 0.0.0.0:49153
+docker port <container> 8081
+```
+
+Point each shard's client or tests at `http://localhost:<assigned-port>`. Every instance then has its own expectations and history, so parallel runs can't clobber each other's state.
+
+> **Possible future option (not planned):** header-scoped sessions — an `X-Mock-Session`-style header scoping expectations and history per session — would let parallel shards share a single instance. This is deliberately skipped until someone actually needs shared-instance isolation.
+
 ## Web Interface
 
 The mock server provides a web-based dashboard at the root URL (`http://localhost:8081/`) with two main tabs:
