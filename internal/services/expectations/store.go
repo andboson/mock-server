@@ -309,7 +309,10 @@ func (s *Store) ReplaceExpectations(list []models.Expectation) ([]string, error)
 func (s *Store) RecordMatch(e *models.Expectation, item *models.HistoryItem) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	e.IncrementMatchedCount()
+	// e may be a stale pointer: Patch/Update replace the stored expectation, so count on the current one.
+	if cur, ok := s.findByID(e.ID.String()); ok {
+		cur.IncrementMatchedCount()
+	}
 	if item != nil {
 		s.appendHistoryLocked(*item)
 	}

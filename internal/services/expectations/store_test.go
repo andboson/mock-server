@@ -627,6 +627,21 @@ func TestStore_PatchExpectation_MergesSuppliedFields(t *testing.T) {
 		require.Equal(t, 1, got.MatchedCount) // preserved through the patch
 	})
 
+	t.Run("A match found before the patch still counts after it", func(t *testing.T) {
+		s := NewStore()
+		require.NoError(t, s.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/x"), MockResponse: "ok"}))
+		id := s.DumpAvailableExpectations()[0].ID.String()
+
+		found, ok := s.FindMatch("GET", "/x", "", nil)
+		require.True(t, ok)
+		require.NoError(t, s.PatchExpectation(id, &models.ExpectationPatch{DelayMS: new(10)}))
+		s.RecordMatch(found, nil)
+
+		n, err := s.MatchedCount(id)
+		require.NoError(t, err)
+		require.Equal(t, 1, n)
+	})
+
 	t.Run("Supplied matcher fields replace the stored ones", func(t *testing.T) {
 		s := NewStore()
 		require.NoError(t, s.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/x"), MockResponse: "ok"}))
