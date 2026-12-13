@@ -262,7 +262,71 @@ If the wait ends without reaching `count` (deadline or server shutdown) the resp
 
 ### OpenAPI Specification
 
-An OpenAPI 3.0 specification is available in `openapi.yaml`. You can use this file with tools like Swagger UI or Postman to interact with the API.
+An OpenAPI 3.0 specification is served by the running server at `GET /openapi.yaml`, and lives in the repository at `internal/services/server/openapi.yaml` (embedded at build time, so the served copy is always the repo's file). You can use it with tools like Swagger UI or Postman to interact with the API.
+
+## Using with AI agents
+
+An agent pointed only at a running server URL can discover and drive the whole API with `curl`:
+
+- `GET /openapi.yaml` returns the OpenAPI 3.0 spec.
+- `GET /api/expectations` lists the registered expectations - use it as a readiness probe: the server is up once it answers.
+
+Field-name cheat sheet (the fields agents get wrong):
+
+| Field | Meaning |
+|-------|---------|
+| `request` | Regex matched against the **request body** |
+| `mock` | The **response body** returned on a match |
+| `status` | The **response status code** to return |
+
+The loop for one scenario, against `http://localhost:8081`:
+
+1. **Discover** - start with no expectations, run the flow, read the unmatched requests from the history:
+
+```bash
+curl -s http://localhost:8081/api/history | jq '[.[] | select(.matched == false)]'
+```
+
+2. **Arrange** - create expectations for the scenario (happy path, 4xx/5xx, slow upstream):
+
+```bash
+curl -s -X POST http://localhost:8081/api/expectation \
+  -H 'Content-Type: application/json' \
+  -d '{"method": "POST", "path": "^/v1/charges$", "request": "\"currency\":\\s*\"usd\"", "mock": "{\"id\": \"ch_1\"}", "status": 201}'
+```
+
+3. **Act** - run the e2e suite or drive the UI in a browser:
+
+```bash
+curl -s -X POST http://localhost:8081/v1/charges -d '{"currency": "usd"}'
+```
+
+4. **Assert** - check that the upstream was called, how often and with what payload:
+
+```bash
+curl -s http://localhost:8081/api/history | jq '.[] | {method, path, body, matched}'
+```
+
+or block until one expectation matched:
+
+```bash
+curl -s 'http://localhost:8081/api/expectation/<id>?wait=10s&count=1'
+```
+
+5. **Reset** - clear everything before the next scenario:
+
+```bash
+curl -s -X DELETE http://localhost:8081/api/expectations
+curl -s -X DELETE http://localhost:8081/api/history
+```
+
+6. **Persist** - export the working expectations into the repo for CI:
+
+```bash
+curl -s http://localhost:8081/api/expectations > expectations.json
+```
+
+No MCP wrapper is planned: `curl` plus the served spec covers the same job with nothing extra to install or maintain.
 
 ## Go Client
 
