@@ -57,6 +57,7 @@ func NewServer(addr string, tpls *templates.Templates, store *expectations.Store
 	mux.HandleFunc("POST /api/expectation", s.AddExpectationHandler)
 	mux.HandleFunc("GET /api/expectation/{id}", s.CheckExpectationHandler)
 	mux.HandleFunc("PUT /api/expectation/{id}", s.UpdateExpectationHandler)
+	mux.HandleFunc("PATCH /api/expectation/{id}", s.PatchExpectationHandler)
 	mux.HandleFunc("DELETE /api/expectation/{id}", s.RemoveExpectationHandler)
 	mux.HandleFunc("GET /api/expectations", s.GetAllExpectationsHandler)
 	mux.HandleFunc("DELETE /api/expectations", s.ClearExpectationsHandler)

@@ -71,6 +71,62 @@ paths:
           description: Expectation not found (or removed, cleared or replaced during the wait)
         '503':
           description: Too many waits already blocking (at most 64)
+    put:
+      summary: Replace an existing expectation
+      description: Replaces the whole expectation; fields the body omits are reset to their zero values. The ID and matched count are preserved. Use `PATCH` to merge instead.
+      operationId: updateExpectation
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExpectationCreate'
+      responses:
+        '200':
+          description: Updated expectation ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExpectationId'
+        '400':
+          description: Invalid JSON, unknown field, invalid regex, `times` below 1, out-of-range `delay_ms` or file-based mock response
+        '500':
+          description: Internal server error
+    patch:
+      summary: Merge supplied fields into an existing expectation
+      description: Merges only the fields supplied in the body; fields it omits keep their stored values. The ID and matched count are preserved. The merged result is validated like a PUT body.
+      operationId: patchExpectation
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExpectationPatch'
+      responses:
+        '200':
+          description: Updated expectation ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExpectationId'
+        '400':
+          description: Invalid JSON, unknown field, invalid regex, `times` below 1, out-of-range `delay_ms`, file-based mock response, or a merge producing an invalid expectation
+        '404':
+          description: Expectation not found
     delete:
       summary: Remove an expectation
       operationId: removeExpectation
@@ -225,6 +281,53 @@ components:
           additionalProperties:
             type: string
           description: Optional request header match rules; every entry must match. A bare string is an exact value match, `*` requires presence, `re:<regex>` matches the value against a regex, empty string means not required; names compare case-insensitively, a header missing from the request fails the match unless not required, and any value of a repeated header satisfies the rule
+        status:
+          type: integer
+          default: 200
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+        delay_ms:
+          type: integer
+          minimum: 0
+          maximum: 60000
+          description: Milliseconds to wait before responding; values outside 0-60000 are rejected with 400
+        mock:
+          type: string
+          description: Response body or @filename
+        times:
+          type: integer
+          minimum: 1
+          description: Match at most this many requests, then the lookup falls through to the next match; absent means unlimited
+    ExpectationPatch:
+      description: Fields supplied to PATCH are merged into the stored expectation; omitted fields keep their stored values
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Ignored; accepted so that an exported expectation can be sent back
+        name:
+          type: string
+          description: Display-only label; never used for matching, duplicates allowed
+        method:
+          type: string
+          example: GET
+        path:
+          type: string
+          example: /api/test
+        request:
+          type: string
+          description: Regex for request body matching
+        request_json:
+          description: JSON value for recursive subset matching of the request body (objects match recursively, arrays need the same length and order, numbers compare by value); cannot be combined with request
+        request_headers:
+          type: object
+          additionalProperties:
+            type: string
+          description: Request header match rules; every entry must match. A bare string is an exact value match, `*` requires presence, `re:<regex>` matches the value against a regex, empty string means not required; names compare case-insensitively, a header missing from the request fails the match unless not required, and any value of a repeated header satisfies the rule
         status:
           type: integer
           default: 200

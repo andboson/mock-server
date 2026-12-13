@@ -20,8 +20,9 @@ const maxWaiters = 64
 var ErrInvalidExpectation = errors.New("invalid expectation")
 
 var (
-	// ErrExpectationNotFound marks a wait on an expectation that does not exist
-	// or was removed, cleared or replaced while the wait ran.
+	// ErrExpectationNotFound marks an operation on an expectation that does not
+	// exist; for waits, it also marks an expectation removed, cleared or replaced
+	// while the wait ran.
 	ErrExpectationNotFound = errors.New("expectation not found")
 	// ErrTooManyWaiters marks a wait refused because maxWaiters are already blocked.
 	ErrTooManyWaiters = errors.New("too many waiters")
@@ -144,6 +145,33 @@ func (s *Store) UpdateExpectation(id string, updated *models.Expectation) error 
 	}
 
 	return fmt.Errorf("expectation not found")
+}
+
+// PatchExpectation merges the supplied fields of patch into the expectation
+// with the given ID, preserving its ID and matched count. The merged
+// expectation is validated like UpdateExpectation's.
+func (s *Store) PatchExpectation(id string, patch *models.ExpectationPatch) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for i, e := range s.expectations {
+		if e.ID.String() == id {
+			merged := *e
+			patch.ApplyTo(&merged)
+			if err := prepare(&merged); err != nil {
+				return err
+			}
+
+			// Preserve the ID and matched count
+			merged.ID = e.ID
+			merged.MatchedCount = e.MatchedCount
+
+			s.expectations[i] = &merged
+			return nil
+		}
+	}
+
+	return fmt.Errorf("%w: expectation not found", ErrExpectationNotFound)
 }
 
 // SetHistoryLimit sets how many history items are kept (oldest dropped first). 0 means unlimited.
