@@ -641,6 +641,20 @@ func TestStore_PatchExpectation_MergesSuppliedFields(t *testing.T) {
 		require.Equal(t, id, got.ID.String())
 	})
 
+	t.Run("A patch omitting the matcher fields keeps matching", func(t *testing.T) {
+		s := NewStore()
+		require.NoError(t, s.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/x"), Request: new("hel"), MockResponse: "ok"}))
+		id := s.DumpAvailableExpectations()[0].ID.String()
+
+		require.NoError(t, s.PatchExpectation(id, &models.ExpectationPatch{DelayMS: new(10)}))
+
+		got, ok := s.FindMatch("GET", "/x", "say hello", nil)
+		require.True(t, ok)
+		require.Equal(t, id, got.ID.String())
+		_, ok = s.FindMatch("GET", "/x", "bye", nil)
+		require.False(t, ok)
+	})
+
 	t.Run("Invalid merge is rejected and leaves the expectation untouched", func(t *testing.T) {
 		s := NewStore()
 		require.NoError(t, s.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/x"), Times: new(2), MockResponse: "ok"}))

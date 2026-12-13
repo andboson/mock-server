@@ -156,15 +156,11 @@ func (s *Store) PatchExpectation(id string, patch *models.ExpectationPatch) erro
 
 	for i, e := range s.expectations {
 		if e.ID.String() == id {
-			merged := *e
+			merged := *e // copies the ID and matched count, which ApplyTo leaves alone
 			patch.ApplyTo(&merged)
 			if err := prepare(&merged); err != nil {
 				return err
 			}
-
-			// Preserve the ID and matched count
-			merged.ID = e.ID
-			merged.MatchedCount = e.MatchedCount
 
 			s.expectations[i] = &merged
 			return nil

@@ -127,6 +127,8 @@ paths:
           description: Invalid JSON, unknown field, invalid regex, `times` below 1, out-of-range `delay_ms`, file-based mock response, or a merge producing an invalid expectation
         '404':
           description: Expectation not found
+        '500':
+          description: Internal server error
     delete:
       summary: Remove an expectation
       operationId: removeExpectation

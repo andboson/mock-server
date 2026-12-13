@@ -257,6 +257,10 @@ func TestServer_PatchUnknownFieldRejected(t *testing.T) {
 	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 
+	resp2 := patchExpectation(srv, id, `{"matched_count":3}`) // not a documented PATCH field
+	defer func() { _ = resp2.Body.Close() }()
+	require.Equal(t, http.StatusBadRequest, resp2.StatusCode)
+
 	got := store.DumpAvailableExpectations()[0]
 	require.Equal(t, "plain", got.MockResponse)
 	require.Equal(t, "GET", *got.Method)
@@ -302,6 +306,22 @@ func TestServer_PatchFileMockChecked(t *testing.T) {
 		defer func() { _ = resp.Body.Close() }()
 		require.Equal(t, http.StatusOK, resp.StatusCode)
 		require.Equal(t, "@"+filePath, store.DumpAvailableExpectations()[0].MockResponse)
+
+		got, err := store.GetExpectation(id)
+		require.NoError(t, err)
+		require.Equal(t, `{"source": "file"}`, got.MockResponse) // the file was reloaded into the stored expectation, which is what gets served
+	})
+
+	t.Run("A file-backed expectation switches to a plain mock", func(t *testing.T) {
+		store := expectations.NewStore()
+		srv := &Server{store: store}
+		require.NoError(t, store.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/file"), MockResponse: "@" + filePath}))
+		id := store.DumpAvailableExpectations()[0].ID.String()
+
+		resp := patchExpectation(srv, id, `{"mock":"plain"}`)
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		require.Equal(t, "plain", store.DumpAvailableExpectations()[0].MockResponse) // no stale @path from the old file source
 	})
 }
 

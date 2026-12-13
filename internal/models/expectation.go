@@ -47,8 +47,7 @@ type Expectation struct {
 // ExpectationPatch carries the fields supplied to PATCH /api/expectation/{id}.
 // A nil field was not supplied and keeps the stored expectation's value.
 type ExpectationPatch struct {
-	ID             uuid.UUID          `json:"id,omitempty"`            // ignored; accepted so an exported expectation can be sent back
-	MatchedCount   int                `json:"matched_count,omitempty"` // ignored; the stored count is preserved
+	ID             uuid.UUID          `json:"id,omitempty"` // ignored; accepted so an exported expectation can be sent back
 	Name           *string            `json:"name,omitempty"`
 	Times          *int               `json:"times,omitempty"`
 	Method         *string            `json:"method,omitempty"`

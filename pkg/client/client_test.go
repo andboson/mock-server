@@ -82,6 +82,8 @@ func Test_Client_PatchExpectation_Success(t *testing.T) {
 		assert.NotNil(t, req.DelayMS)
 		assert.Equal(t, 500, *req.DelayMS)
 		assert.Nil(t, req.MockResponse) // fields left out are not sent
+		assert.NotNil(t, req.Headers)   // an empty map is sent, so stored header rules can be cleared
+		assert.Empty(t, *req.Headers)
 
 		w.WriteHeader(http.StatusOK)
 		err = json.NewEncoder(w).Encode(ExpectationID{ID: expectedID})
@@ -92,6 +94,7 @@ func Test_Client_PatchExpectation_Success(t *testing.T) {
 	client := New(server.URL, nil)
 	resp, err := client.PatchExpectation(t.Context(), expectedID, ExpectationPatch{
 		DelayMS: new(500),
+		Headers: &map[string]string{},
 	})
 
 	require.NoError(t, err)

@@ -43,17 +43,17 @@ type ExpectationID struct {
 // ExpectationPatch carries the fields to merge into an existing expectation
 // via PATCH; a nil field is left out of the request and keeps its stored value.
 type ExpectationPatch struct {
-	Name           *string           `json:"name,omitempty"`
-	Times          *int              `json:"times,omitempty"`
-	Method         *string           `json:"method,omitempty"`
-	Path           *string           `json:"path,omitempty"`
-	Request        *string           `json:"request,omitempty"`
-	RequestJSON    json.RawMessage   `json:"request_json,omitempty"`
-	RequestHeaders map[string]string `json:"request_headers,omitempty"`
-	StatusCode     *int              `json:"status,omitempty"`
-	Headers        map[string]string `json:"headers,omitempty"`
-	MockResponse   *string           `json:"mock,omitempty"`
-	DelayMS        *int              `json:"delay_ms,omitempty"`
+	Name           *string            `json:"name,omitempty"`
+	Times          *int               `json:"times,omitempty"`
+	Method         *string            `json:"method,omitempty"`
+	Path           *string            `json:"path,omitempty"`
+	Request        *string            `json:"request,omitempty"`
+	RequestJSON    json.RawMessage    `json:"request_json,omitempty"`
+	RequestHeaders *map[string]string `json:"request_headers,omitempty"`
+	StatusCode     *int               `json:"status,omitempty"`
+	Headers        *map[string]string `json:"headers,omitempty"`
+	MockResponse   *string            `json:"mock,omitempty"`
+	DelayMS        *int               `json:"delay_ms,omitempty"`
 }
 
 // MatchStatus represents the status of an expectation Match.
