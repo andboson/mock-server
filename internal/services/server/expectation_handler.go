@@ -33,6 +33,9 @@ func storeErrorStatus(err error) int {
 	if errors.Is(err, expectations.ErrInvalidExpectation) {
 		return http.StatusBadRequest
 	}
+	if errors.Is(err, expectations.ErrExpectationNotFound) {
+		return http.StatusNotFound
+	}
 	return http.StatusInternalServerError
 }
 
@@ -239,18 +242,6 @@ func (h *Server) PatchExpectationHandler(w http.ResponseWriter, r *http.Request)
 	if err := decodeStrict(r.Body, &patch); err != nil {
 		http.Error(w, fmt.Sprintf("Invalid request body: %v", err), http.StatusBadRequest)
 		return
-	}
-
-	if patch.MockResponse != nil && strings.HasPrefix(*patch.MockResponse, "@") {
-		existing, err := h.store.GetExpectation(id)
-		if err != nil {
-			http.Error(w, "Expectation not found", http.StatusNotFound)
-			return
-		}
-		if existing.FileSourceOriginal != *patch.MockResponse {
-			http.Error(w, errFileMock, http.StatusBadRequest)
-			return
-		}
 	}
 
 	if err := h.store.PatchExpectation(id, &patch); err != nil {

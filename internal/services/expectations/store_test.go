@@ -682,6 +682,16 @@ func TestStore_PatchExpectation_MergesSuppliedFields(t *testing.T) {
 		require.Equal(t, 2, *got.Times)
 	})
 
+	t.Run("A different @file source is rejected under the store lock", func(t *testing.T) {
+		s := NewStore()
+		require.NoError(t, s.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/x"), MockResponse: "ok"}))
+		id := s.DumpAvailableExpectations()[0].ID.String()
+
+		err := s.PatchExpectation(id, &models.ExpectationPatch{MockResponse: new("@/etc/hostname")})
+		require.ErrorIs(t, err, ErrInvalidExpectation)
+		require.Equal(t, "ok", s.DumpAvailableExpectations()[0].MockResponse)
+	})
+
 	t.Run("Missing expectation", func(t *testing.T) {
 		s := NewStore()
 		require.ErrorIs(t, s.PatchExpectation("missing", &models.ExpectationPatch{}), ErrExpectationNotFound)

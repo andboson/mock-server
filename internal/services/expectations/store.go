@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -93,7 +94,7 @@ func (s *Store) GetExpectation(id string) (*models.Expectation, error) {
 
 	e, ok := s.findByID(id)
 	if !ok {
-		return nil, fmt.Errorf("expectation not found")
+		return nil, ErrExpectationNotFound
 	}
 	return e, nil
 }
@@ -121,7 +122,7 @@ func (s *Store) RemoveExpectation(id string) error {
 		}
 	}
 
-	return fmt.Errorf("expectation not found")
+	return ErrExpectationNotFound
 }
 
 // UpdateExpectation updates an existing expectation by ID.
@@ -144,7 +145,7 @@ func (s *Store) UpdateExpectation(id string, updated *models.Expectation) error 
 		}
 	}
 
-	return fmt.Errorf("expectation not found")
+	return ErrExpectationNotFound
 }
 
 // PatchExpectation merges the supplied fields of patch into the expectation
@@ -156,6 +157,10 @@ func (s *Store) PatchExpectation(id string, patch *models.ExpectationPatch) erro
 
 	for i, e := range s.expectations {
 		if e.ID.String() == id {
+			if m := patch.MockResponse; m != nil && strings.HasPrefix(*m, "@") && e.FileSourceOriginal != *m {
+				return fmt.Errorf("%w: file-based mock responses cannot be set via the API", ErrInvalidExpectation)
+			}
+
 			merged := *e // copies the ID and matched count, which ApplyTo leaves alone
 			patch.ApplyTo(&merged)
 			if err := prepare(&merged); err != nil {
@@ -167,7 +172,7 @@ func (s *Store) PatchExpectation(id string, patch *models.ExpectationPatch) erro
 		}
 	}
 
-	return fmt.Errorf("%w: expectation not found", ErrExpectationNotFound)
+	return ErrExpectationNotFound
 }
 
 // SetHistoryLimit sets how many history items are kept (oldest dropped first). 0 means unlimited.
@@ -325,7 +330,7 @@ func (s *Store) MatchedCount(id string) (int, error) {
 	defer s.mu.RUnlock()
 	e, ok := s.findByID(id)
 	if !ok {
-		return 0, fmt.Errorf("expectation not found")
+		return 0, ErrExpectationNotFound
 	}
 	return e.MatchedCount, nil
 }

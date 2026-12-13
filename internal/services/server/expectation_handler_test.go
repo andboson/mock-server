@@ -334,6 +334,14 @@ func TestServer_PatchExpectationNotFound(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, resp.StatusCode)
 }
 
+func TestServer_PutExpectationNotFound(t *testing.T) {
+	srv := &Server{store: expectations.NewStore()}
+
+	resp := putExpectation(srv, "missing-id", `{"mock":"x"}`)
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusNotFound, resp.StatusCode)
+}
+
 func TestServer_FileMockRejectedViaAPI(t *testing.T) {
 	t.Run("POST rejects @file", func(t *testing.T) {
 		store := expectations.NewStore()

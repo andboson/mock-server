@@ -243,7 +243,7 @@ The server provides a REST API to manage expectations dynamically.
 - `POST /api/expectation`: Add a new expectation.
 - `GET /api/expectation/{id}`: Check if an expectation was matched. Returns `{"matched": boolean, "matched_count": integer}` indicating whether the expectation was ever matched and how many times. With `?wait=<duration>` (and optionally `?count=<n>`, default 1) it blocks until the expectation matched `count` times in total - see [Waiting for asynchronous calls](#waiting-for-asynchronous-calls).
 - `PUT /api/expectation/{id}`: Replace an existing expectation in full: the body replaces the whole expectation, so fields it omits are reset to their zero values; the ID and match count are preserved.
-- `PATCH /api/expectation/{id}`: Merge the fields supplied in the body into an existing expectation; fields the body omits keep their stored values. The ID and match count are preserved.
+- `PATCH /api/expectation/{id}`: Merge the fields supplied in the body into an existing expectation; fields the body omits keep their stored values. The ID and match count are preserved. A field can be changed but not removed: `null` counts as omitted, so to drop `times`, `request` or `request_json` use `PUT`.
 - `DELETE /api/expectation/{id}`: Remove an expectation.
 - `GET /api/expectations`: Get all registered expectations (includes `matched_count` for each).
 - `DELETE /api/expectations`: Remove all expectations.

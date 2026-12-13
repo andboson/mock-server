@@ -303,7 +303,7 @@ components:
           minimum: 1
           description: Match at most this many requests, then the lookup falls through to the next match; absent means unlimited
     ExpectationPatch:
-      description: Fields supplied to PATCH are merged into the stored expectation; omitted fields keep their stored values
+      description: Fields supplied to PATCH are merged into the stored expectation; omitted fields keep their stored values. A field can be changed but not removed (null counts as omitted); use PUT to drop times, request or request_json
       type: object
       additionalProperties: false
       properties:
