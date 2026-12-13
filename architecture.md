@@ -81,7 +81,6 @@ The catch-all serves the dashboard only when `RequestURI == "/"` exactly and met
 
 The API shape is described in four places that are updated by hand and have drifted: handlers (`internal/services/server`), `internal/services/server/openapi.yaml`, `pkg/client` (+ its README section), and `README.md`. Change all four together. Known drift today:
 
-- `openapi.yaml` has no `PUT /api/expectation/{id}`, though the handler, README and UI use it.
 - README and the client's `Expectation.MatchedCount` say `GET /api/expectations` includes `matched_count`, but the field is `json:"-"`, so it is never emitted (the client always reads `0`). Only the server-rendered `expectations.tmpl` card shows it; the UI's own JS reads `/api/expectations` only to populate the edit form.
 
 ## Build, test, CI, release

@@ -216,6 +216,132 @@ func putExpectation(srv *Server, id, body string) *http.Response {
 	return w.Result()
 }
 
+func patchExpectation(srv *Server, id, body string) *http.Response {
+	req := httptest.NewRequest(http.MethodPatch, "/api/expectation/"+id, bytes.NewBufferString(body))
+	req.SetPathValue("id", id)
+	w := httptest.NewRecorder()
+	srv.PatchExpectationHandler(w, req)
+	return w.Result()
+}
+
+func TestServer_PatchExpectationKeepsOmittedFields(t *testing.T) {
+	store := expectations.NewStore()
+	srv := &Server{store: store}
+
+	created := postExpectation(srv, `{"name":"happy","times":5,"delay_ms":200,"method":"GET","path":"/t","mock":"ok"}`)
+	defer func() { _ = created.Body.Close() }()
+	require.Equal(t, http.StatusCreated, created.StatusCode)
+
+	id := store.DumpAvailableExpectations()[0].ID.String()
+	resp := patchExpectation(srv, id, `{"method":"GET","path":"/t","request":"old","mock":"new"}`)
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	got := store.DumpAvailableExpectations()[0]
+	require.Equal(t, "happy", got.Name)
+	require.NotNil(t, got.Times)
+	require.Equal(t, 5, *got.Times)
+	require.Equal(t, 200, got.DelayMS)
+	require.Equal(t, "new", got.MockResponse)
+	require.NotNil(t, got.Request)
+	require.Equal(t, "old", *got.Request)
+}
+
+func TestServer_PatchUnknownFieldRejected(t *testing.T) {
+	store := expectations.NewStore()
+	srv := &Server{store: store}
+	require.NoError(t, store.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/x"), MockResponse: "plain"}))
+	id := store.DumpAvailableExpectations()[0].ID.String()
+
+	resp := patchExpectation(srv, id, `{"status_code":418}`)
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+
+	resp2 := patchExpectation(srv, id, `{"matched_count":3}`) // not a documented PATCH field
+	defer func() { _ = resp2.Body.Close() }()
+	require.Equal(t, http.StatusBadRequest, resp2.StatusCode)
+
+	got := store.DumpAvailableExpectations()[0]
+	require.Equal(t, "plain", got.MockResponse)
+	require.Equal(t, "GET", *got.Method)
+}
+
+func TestServer_PatchInvalidMergeRejected(t *testing.T) {
+	store := expectations.NewStore()
+	srv := &Server{store: store}
+	require.NoError(t, store.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/x"), Times: new(2), MockResponse: "ok"}))
+	id := store.DumpAvailableExpectations()[0].ID.String()
+
+	resp := patchExpectation(srv, id, `{"times":0}`)
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+
+	got := store.DumpAvailableExpectations()[0]
+	require.Equal(t, 2, *got.Times)
+}
+
+func TestServer_PatchFileMockChecked(t *testing.T) {
+	dir := t.TempDir()
+	filePath := filepath.Join(dir, "file.json")
+	require.NoError(t, os.WriteFile(filePath, []byte(`{"source": "file"}`), 0o600))
+
+	t.Run("A plain expectation rejects a different @file source", func(t *testing.T) {
+		store := expectations.NewStore()
+		srv := &Server{store: store}
+		require.NoError(t, store.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/plain"), MockResponse: "plain"}))
+		id := store.DumpAvailableExpectations()[0].ID.String()
+
+		resp := patchExpectation(srv, id, `{"mock":"@`+filePath+`"}`)
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	})
+
+	t.Run("A file-backed expectation keeps the same source through a patch", func(t *testing.T) {
+		store := expectations.NewStore()
+		srv := &Server{store: store}
+		require.NoError(t, store.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/file"), MockResponse: "@" + filePath}))
+		id := store.DumpAvailableExpectations()[0].ID.String()
+
+		resp := patchExpectation(srv, id, `{"mock":"@`+filePath+`"}`)
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		require.Equal(t, "@"+filePath, store.DumpAvailableExpectations()[0].MockResponse)
+
+		got, err := store.GetExpectation(id)
+		require.NoError(t, err)
+		require.Equal(t, `{"source": "file"}`, got.MockResponse) // the file was reloaded into the stored expectation, which is what gets served
+	})
+
+	t.Run("A file-backed expectation switches to a plain mock", func(t *testing.T) {
+		store := expectations.NewStore()
+		srv := &Server{store: store}
+		require.NoError(t, store.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/file"), MockResponse: "@" + filePath}))
+		id := store.DumpAvailableExpectations()[0].ID.String()
+
+		resp := patchExpectation(srv, id, `{"mock":"plain"}`)
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		require.Equal(t, "plain", store.DumpAvailableExpectations()[0].MockResponse) // no stale @path from the old file source
+	})
+}
+
+func TestServer_PatchExpectationNotFound(t *testing.T) {
+	store := expectations.NewStore()
+	srv := &Server{store: store}
+
+	resp := patchExpectation(srv, "missing-id", `{"mock":"x"}`)
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusNotFound, resp.StatusCode)
+}
+
+func TestServer_PutExpectationNotFound(t *testing.T) {
+	srv := &Server{store: expectations.NewStore()}
+
+	resp := putExpectation(srv, "missing-id", `{"mock":"x"}`)
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusNotFound, resp.StatusCode)
+}
+
 func TestServer_FileMockRejectedViaAPI(t *testing.T) {
 	t.Run("POST rejects @file", func(t *testing.T) {
 		store := expectations.NewStore()
@@ -385,6 +511,11 @@ func TestServer_GoClientPayloadsAccepted(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "updated", store.DumpAvailableExpectations()[0].MockResponse)
 	require.Equal(t, "client-named", store.DumpAvailableExpectations()[0].Name)
+
+	_, err = c.PatchExpectation(context.Background(), created.ID, client.ExpectationPatch{DelayMS: new(300)})
+	require.NoError(t, err)
+	require.Equal(t, 300, store.DumpAvailableExpectations()[0].DelayMS)
+	require.Equal(t, "client-named", store.DumpAvailableExpectations()[0].Name) // omitted by the patch
 }
 
 func TestServer_ReplaceExpectationsHandler(t *testing.T) {

@@ -242,7 +242,8 @@ The server provides a REST API to manage expectations dynamically.
 
 - `POST /api/expectation`: Add a new expectation.
 - `GET /api/expectation/{id}`: Check if an expectation was matched. Returns `{"matched": boolean, "matched_count": integer}` indicating whether the expectation was ever matched and how many times. With `?wait=<duration>` (and optionally `?count=<n>`, default 1) it blocks until the expectation matched `count` times in total - see [Waiting for asynchronous calls](#waiting-for-asynchronous-calls).
-- `PUT /api/expectation/{id}`: Update an existing expectation. The ID and match count are preserved.
+- `PUT /api/expectation/{id}`: Replace an existing expectation in full: the body replaces the whole expectation, so fields it omits are reset to their zero values; the ID and match count are preserved.
+- `PATCH /api/expectation/{id}`: Merge the fields supplied in the body into an existing expectation; fields the body omits keep their stored values. The ID and match count are preserved. A field can be changed but not removed: `null` counts as omitted, so to drop `times`, `request` or `request_json` use `PUT`.
 - `DELETE /api/expectation/{id}`: Remove an expectation.
 - `GET /api/expectations`: Get all registered expectations (includes `matched_count` for each).
 - `DELETE /api/expectations`: Remove all expectations.
@@ -252,7 +253,7 @@ The server provides a REST API to manage expectations dynamically.
 
 Paths under `/api/expectation`, `/api/expectations` and `/api/history` are reserved for this API and can't be mocked.
 
-`POST` and `PUT` accept only the fields listed under [Expectation Format](#expectation-format), plus `id`, a UUID that is ignored, so that an exported expectation can be sent back. An unknown field, an invalid regex or a file mock response that can't be loaded returns `400` with the reason.
+`POST`, `PUT` and `PATCH` accept only the fields listed under [Expectation Format](#expectation-format), plus `id`, a UUID that is ignored, so that an exported expectation can be sent back. An unknown field, an invalid regex or a file mock response that can't be loaded returns `400` with the reason.
 
 ### Waiting for asynchronous calls
 
@@ -380,6 +381,8 @@ func main() {
 ```
 
 Between tests, `c.GetHistory(ctx)` returns the requests the server received, and `c.ClearHistory(ctx)` / `c.ClearExpectations(ctx)` reset it.
+
+`c.UpdateExpectation(ctx, id, exp)` replaces the whole expectation, so fields left out of `exp` reset to their zero values; `c.PatchExpectation(ctx, id, patch)` merges only the fields `patch` supplies (`nil` fields are left out), keeping the stored values for the rest.
 
 To wait for an asynchronous call instead of polling, use `c.WaitForExpectation(ctx, id, timeout, count)`:
 

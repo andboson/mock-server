@@ -603,3 +603,97 @@ func TestStore_ReplaceExpectations(t *testing.T) {
 		require.Equal(t, "/old", *got[0].Path)
 	})
 }
+
+func TestStore_PatchExpectation_MergesSuppliedFields(t *testing.T) {
+	t.Run("Omitted fields keep their stored values", func(t *testing.T) {
+		s := NewStore()
+		require.NoError(t, s.AddExpectation(&models.Expectation{
+			Name: "happy", Times: new(5), DelayMS: 200, Method: new("GET"), Path: new("/x"), MockResponse: "ok",
+		}))
+		id := s.DumpAvailableExpectations()[0].ID.String()
+
+		got, ok := s.FindMatch("GET", "/x", "", nil)
+		require.True(t, ok)
+		s.RecordMatch(got, nil)
+
+		require.NoError(t, s.PatchExpectation(id, &models.ExpectationPatch{MockResponse: new("slow")}))
+
+		got, err := s.GetExpectation(id)
+		require.NoError(t, err)
+		require.Equal(t, "happy", got.Name)
+		require.Equal(t, 5, *got.Times)
+		require.Equal(t, 200, got.DelayMS)
+		require.Equal(t, "slow", got.MockResponse)
+		require.Equal(t, 1, got.MatchedCount) // preserved through the patch
+	})
+
+	t.Run("A match found before the patch still counts after it", func(t *testing.T) {
+		s := NewStore()
+		require.NoError(t, s.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/x"), MockResponse: "ok"}))
+		id := s.DumpAvailableExpectations()[0].ID.String()
+
+		found, ok := s.FindMatch("GET", "/x", "", nil)
+		require.True(t, ok)
+		require.NoError(t, s.PatchExpectation(id, &models.ExpectationPatch{DelayMS: new(10)}))
+		s.RecordMatch(found, nil)
+
+		n, err := s.MatchedCount(id)
+		require.NoError(t, err)
+		require.Equal(t, 1, n)
+	})
+
+	t.Run("Supplied matcher fields replace the stored ones", func(t *testing.T) {
+		s := NewStore()
+		require.NoError(t, s.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/x"), MockResponse: "ok"}))
+		id := s.DumpAvailableExpectations()[0].ID.String()
+
+		require.NoError(t, s.PatchExpectation(id, &models.ExpectationPatch{Path: new("/y")}))
+
+		_, ok := s.FindMatch("GET", "/x", "", nil)
+		require.False(t, ok)
+		got, ok := s.FindMatch("GET", "/y", "", nil)
+		require.True(t, ok)
+		require.Equal(t, id, got.ID.String())
+	})
+
+	t.Run("A patch omitting the matcher fields keeps matching", func(t *testing.T) {
+		s := NewStore()
+		require.NoError(t, s.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/x"), Request: new("hel"), MockResponse: "ok"}))
+		id := s.DumpAvailableExpectations()[0].ID.String()
+
+		require.NoError(t, s.PatchExpectation(id, &models.ExpectationPatch{DelayMS: new(10)}))
+
+		got, ok := s.FindMatch("GET", "/x", "say hello", nil)
+		require.True(t, ok)
+		require.Equal(t, id, got.ID.String())
+		_, ok = s.FindMatch("GET", "/x", "bye", nil)
+		require.False(t, ok)
+	})
+
+	t.Run("Invalid merge is rejected and leaves the expectation untouched", func(t *testing.T) {
+		s := NewStore()
+		require.NoError(t, s.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/x"), Times: new(2), MockResponse: "ok"}))
+		id := s.DumpAvailableExpectations()[0].ID.String()
+
+		err := s.PatchExpectation(id, &models.ExpectationPatch{Times: new(0)})
+		require.ErrorIs(t, err, ErrInvalidExpectation)
+
+		got := s.DumpAvailableExpectations()[0]
+		require.Equal(t, 2, *got.Times)
+	})
+
+	t.Run("A different @file source is rejected under the store lock", func(t *testing.T) {
+		s := NewStore()
+		require.NoError(t, s.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/x"), MockResponse: "ok"}))
+		id := s.DumpAvailableExpectations()[0].ID.String()
+
+		err := s.PatchExpectation(id, &models.ExpectationPatch{MockResponse: new("@/etc/hostname")})
+		require.ErrorIs(t, err, ErrInvalidExpectation)
+		require.Equal(t, "ok", s.DumpAvailableExpectations()[0].MockResponse)
+	})
+
+	t.Run("Missing expectation", func(t *testing.T) {
+		s := NewStore()
+		require.ErrorIs(t, s.PatchExpectation("missing", &models.ExpectationPatch{}), ErrExpectationNotFound)
+	})
+}

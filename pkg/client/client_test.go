@@ -69,6 +69,38 @@ func Test_Client_UpdateExpectation_Success(t *testing.T) {
 	assert.Equal(t, expectedID, resp.ID)
 }
 
+func Test_Client_PatchExpectation_Success(t *testing.T) {
+	expectedID := "12345"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPatch, r.Method)
+		assert.Equal(t, "/api/expectation/12345", r.URL.Path)
+		assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
+
+		var req ExpectationPatch
+		err := json.NewDecoder(r.Body).Decode(&req)
+		require.NoError(t, err)
+		assert.NotNil(t, req.DelayMS)
+		assert.Equal(t, 500, *req.DelayMS)
+		assert.Nil(t, req.MockResponse) // fields left out are not sent
+		assert.NotNil(t, req.Headers)   // an empty map is sent, so stored header rules can be cleared
+		assert.Empty(t, *req.Headers)
+
+		w.WriteHeader(http.StatusOK)
+		err = json.NewEncoder(w).Encode(ExpectationID{ID: expectedID})
+		require.NoError(t, err)
+	}))
+	defer server.Close()
+
+	client := New(server.URL, nil)
+	resp, err := client.PatchExpectation(t.Context(), expectedID, ExpectationPatch{
+		DelayMS: new(500),
+		Headers: &map[string]string{},
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, expectedID, resp.ID)
+}
+
 func Test_Client_CheckExpectation_Success(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodGet, r.Method)

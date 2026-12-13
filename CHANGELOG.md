@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Client method `WaitForExpectation(ctx, id, timeout, count)`; `MatchStatus` gains `TimedOut`
 - Optional `request_json` on an expectation matches the request body as a JSON subset: every key of the expectation must be present with a matching value (objects recursively, arrays with the same length and order, numbers by value); a body that is not valid JSON never matches, and setting both `request_json` and `request` is rejected with `400`
 - Optional `request_headers` on an expectation matches request headers: every entry must match; a bare string is an exact value match, `*` requires the header to be present, a `re:` prefix marks a regex against the value and an empty string means the header is not required; names compare case-insensitively, a header missing from the request fails the match unless not required, any value of a repeated header satisfies the rule, and bad regexes are rejected with `400`; honored in startup config files (YAML and JSON) and the Go client payload
+- `PATCH /api/expectation/{id}` merges only the fields supplied in the body into an existing expectation; fields the body omits keep their stored values, the merged result is validated like a PUT body, and `PUT` stays a full replace
+- Client method `PatchExpectation(ctx, id, patch)` sends the merge via `ExpectationPatch`; `nil` fields are left out of the request
 
 ### Changed
 - **Breaking:** when several expectations match, the newest one wins (it was the first); config-loaded expectations count in load order, and the 404 near-miss list is now newest first

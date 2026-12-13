@@ -33,6 +33,9 @@ func storeErrorStatus(err error) int {
 	if errors.Is(err, expectations.ErrInvalidExpectation) {
 		return http.StatusBadRequest
 	}
+	if errors.Is(err, expectations.ErrExpectationNotFound) {
+		return http.StatusNotFound
+	}
 	return http.StatusInternalServerError
 }
 
@@ -214,6 +217,40 @@ func (h *Server) UpdateExpectationHandler(w http.ResponseWriter, r *http.Request
 	if err := h.store.UpdateExpectation(id, &req); err != nil {
 		log.Printf("Failed to update expectation: %v", err)
 		http.Error(w, fmt.Sprintf("Failed to update expectation: %v", err), storeErrorStatus(err))
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	if err := json.NewEncoder(w).Encode(map[string]any{
+		"id": id,
+	}); err != nil {
+		log.Printf("Failed to write response: %v", err)
+	}
+}
+
+// PatchExpectationHandler merges the fields supplied in the request body into
+// an existing expectation; fields the body omits keep their stored values.
+func (h *Server) PatchExpectationHandler(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		http.Error(w, "Missing id parameter", http.StatusBadRequest)
+		return
+	}
+
+	var patch models.ExpectationPatch
+	if err := decodeStrict(r.Body, &patch); err != nil {
+		http.Error(w, fmt.Sprintf("Invalid request body: %v", err), http.StatusBadRequest)
+		return
+	}
+
+	if err := h.store.PatchExpectation(id, &patch); err != nil {
+		if errors.Is(err, expectations.ErrExpectationNotFound) {
+			http.Error(w, "Expectation not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("Failed to patch expectation: %v", err)
+		http.Error(w, fmt.Sprintf("Failed to patch expectation: %v", err), storeErrorStatus(err))
 		return
 	}
 

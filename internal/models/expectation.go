@@ -44,6 +44,66 @@ type Expectation struct {
 	headerRules  []headerRule
 }
 
+// ExpectationPatch carries the fields supplied to PATCH /api/expectation/{id}.
+// A nil field was not supplied and keeps the stored expectation's value.
+type ExpectationPatch struct {
+	ID             uuid.UUID          `json:"id,omitempty"` // ignored; accepted so an exported expectation can be sent back
+	Name           *string            `json:"name,omitempty"`
+	Times          *int               `json:"times,omitempty"`
+	Method         *string            `json:"method,omitempty"`
+	Path           *string            `json:"path,omitempty"`
+	Request        *string            `json:"request,omitempty"`
+	RequestJSON    *JSONMessage       `json:"request_json,omitempty"`
+	RequestHeaders *map[string]string `json:"request_headers,omitempty"`
+	StatusCode     *int               `json:"status,omitempty"`
+	Headers        *map[string]string `json:"headers,omitempty"`
+	MockResponse   *string            `json:"mock,omitempty"`
+	DelayMS        *int               `json:"delay_ms,omitempty"`
+}
+
+// ApplyTo merges the supplied fields of p into e and drops e's compiled
+// matching state, which prepare rebuilds from the merged fields.
+func (p *ExpectationPatch) ApplyTo(e *Expectation) {
+	e.pathRegex = nil
+	e.requestRegex = nil
+	e.headerRules = nil
+
+	if p.Name != nil {
+		e.Name = *p.Name
+	}
+	if p.Times != nil {
+		e.Times = p.Times
+	}
+	if p.Method != nil {
+		e.Method = p.Method
+	}
+	if p.Path != nil {
+		e.Path = p.Path
+	}
+	if p.Request != nil {
+		e.Request = p.Request
+	}
+	if p.RequestJSON != nil {
+		e.RequestJSON = *p.RequestJSON
+	}
+	if p.RequestHeaders != nil {
+		e.RequestHeaders = *p.RequestHeaders
+	}
+	if p.StatusCode != nil {
+		e.StatusCode = *p.StatusCode
+	}
+	if p.Headers != nil {
+		e.ResponseHeaders = *p.Headers
+	}
+	if p.MockResponse != nil {
+		e.MockResponse = *p.MockResponse
+		e.FileSourceOriginal = "" // CheckMockResponse reloads a @file source
+	}
+	if p.DelayMS != nil {
+		e.DelayMS = *p.DelayMS
+	}
+}
+
 // headerRule is one compiled request_headers entry.
 type headerRule struct {
 	name    string         // lowercased header name

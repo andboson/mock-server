@@ -55,6 +55,17 @@ func (c *Client) UpdateExpectation(ctx context.Context, id string, exp Expectati
 	return &resp, nil
 }
 
+// PatchExpectation merges the fields of patch into an existing expectation;
+// fields left out of the patch keep their stored values.
+func (c *Client) PatchExpectation(ctx context.Context, id string, patch ExpectationPatch) (*ExpectationID, error) {
+	var resp ExpectationID
+	err := c.do(ctx, http.MethodPatch, fmt.Sprintf("/api/expectation/%s", id), patch, &resp)
+	if err != nil {
+		return nil, fmt.Errorf("failed to patch expectation: %w", err)
+	}
+	return &resp, nil
+}
+
 // CheckExpectation checks if an expectation was matched.
 func (c *Client) CheckExpectation(ctx context.Context, id string) (*MatchStatus, error) {
 	var resp MatchStatus
