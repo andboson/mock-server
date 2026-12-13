@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `GET /openapi.yaml` serves the OpenAPI 3.0 spec, embedded at build time from `internal/services/server/openapi.yaml`, so a client pointed only at a running URL can discover the API
 - Optional `delay_ms` (0–60000) on an expectation delays the response to simulate slow upstreams; out-of-range values are rejected with `400`
 - `GET /api/history` returns received requests as JSON (with the matched `expectation_id`)
 - `DELETE /api/history` and `DELETE /api/expectations` reset state between tests

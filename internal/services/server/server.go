@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"log"
@@ -18,6 +19,9 @@ const (
 	ServerAddrHTTP    = "SERVER_ADDR_HTTP"
 	DefaultServerAddr = ":8081"
 )
+
+//go:embed openapi.yaml
+var openAPISpec string
 
 type Server struct {
 	address string
@@ -60,6 +64,7 @@ func NewServer(addr string, tpls *templates.Templates, store *expectations.Store
 	mux.HandleFunc("GET /api/history", s.GetHistoryHandler)
 	mux.HandleFunc("DELETE /api/history", s.ClearHistoryHandler)
 	mux.HandleFunc("GET /expectations-ui", s.ExpectationsUIHandler)
+	mux.HandleFunc("GET /openapi.yaml", s.OpenAPISpecHandler)
 	mux.Handle("/", s.createHTTPHandler())
 
 	return s
@@ -87,6 +92,12 @@ func (s *Server) Start() error {
 func (s *Server) Stop(ctx context.Context) error {
 	s.shutdownOnce.Do(func() { close(s.shutdownCh) }) // release pending waits so they can answer; Shutdown then drains them
 	return s.server.Shutdown(ctx)
+}
+
+// OpenAPISpecHandler serves the embedded OpenAPI 3.0 specification
+func (s *Server) OpenAPISpecHandler(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/yaml")
+	_, _ = w.Write([]byte(openAPISpec))
 }
 
 // ExpectationsUIHandler serves the expectations management UI

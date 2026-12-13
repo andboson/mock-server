@@ -15,7 +15,7 @@ A single-binary, in-memory HTTP mock server (Go, `net/http` only, no framework).
 | `internal/services/server` | HTTP handlers: management API, mock serving, UI pages |
 | `internal/templates` | `//go:embed *.tmpl`: `index.tmpl` (history dashboard), `expectations.tmpl` (management UI, jQuery calling the API) |
 | `pkg/client` | Public Go client for the API (same root module, tagged `v1.x`; README pins `@v1.4.0`) |
-| `openapi.yaml` | Hand-written API spec |
+| `internal/services/server/openapi.yaml` | Hand-written API spec, served at `GET /openapi.yaml` |
 | `internal/testdata` | Sample expectations (JSON/YAML) used by tests, README and docker-compose |
 
 Deps: `google/uuid`, `yaml.v2`, `moul.io/http2curl`, `testify` (tests).
@@ -79,7 +79,7 @@ The catch-all serves the dashboard only when `RequestURI == "/"` exactly and met
 
 ## Keeping the API surface in sync
 
-The API shape is described in four places that are updated by hand and have drifted: handlers (`internal/services/server`), `openapi.yaml`, `pkg/client` (+ its README section), and `README.md`. Change all four together. Known drift today:
+The API shape is described in four places that are updated by hand and have drifted: handlers (`internal/services/server`), `internal/services/server/openapi.yaml`, `pkg/client` (+ its README section), and `README.md`. Change all four together. Known drift today:
 
 - `openapi.yaml` has no `PUT /api/expectation/{id}`, though the handler, README and UI use it.
 - README and the client's `Expectation.MatchedCount` say `GET /api/expectations` includes `matched_count`, but the field is `json:"-"`, so it is never emitted (the client always reads `0`). Only the server-rendered `expectations.tmpl` card shows it; the UI's own JS reads `/api/expectations` only to populate the edit form.

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -59,6 +60,16 @@ func TestServer_Handler_Index(t *testing.T) {
 	assert.Contains(t, rr.Header().Get("Content-Type"), "text/html")
 	// Verify that templates were rendered (check for some HTML content if known, or just emptiness not being empty)
 	assert.NotEmpty(t, rr.Body.String())
+}
+
+func TestServer_OpenAPISpec(t *testing.T) {
+	srv, _ := newTestServer(t)
+	w := do(srv, http.MethodGet, "/openapi.yaml", "")
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Contains(t, w.Header().Get("Content-Type"), "yaml")
+	spec, err := os.ReadFile("openapi.yaml")
+	require.NoError(t, err)
+	require.Equal(t, string(spec), w.Body.String())
 }
 
 func TestServer_ExpectationsUI_ShowsName(t *testing.T) {
