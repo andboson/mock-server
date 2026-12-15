@@ -359,6 +359,18 @@ func TestStore_HistoryLimit(t *testing.T) {
 	require.Len(t, s.GetHistory(false), 5)
 }
 
+func TestStore_HistorySinceBoundary(t *testing.T) {
+	s := NewStore()
+	since := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	s.AddHistory(models.HistoryItem{BodyOriginal: "before", Date: since.Add(-time.Second)})
+	s.AddHistory(models.HistoryItem{BodyOriginal: "at", Date: since})
+	s.AddHistory(models.HistoryItem{BodyOriginal: "after", Date: since.Add(time.Second)})
+
+	h := s.GetHistoryFiltered(since, 0)
+	require.Len(t, h, 1, "entry recorded exactly at since must be excluded")
+	require.Equal(t, "after", h[0].BodyOriginal)
+}
+
 func TestStore_ClearHistory(t *testing.T) {
 	s := NewStore()
 	s.AddHistory(models.HistoryItem{BodyOriginal: "1"})

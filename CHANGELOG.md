@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Client method `WaitForExpectation(ctx, id, timeout, count)`; `MatchStatus` gains `TimedOut`
 - Optional `request_json` on an expectation matches the request body as a JSON subset: every key of the expectation must be present with a matching value (objects recursively, arrays with the same length and order, numbers by value); a body that is not valid JSON never matches, and setting both `request_json` and `request` is rejected with `400`
 - Optional `request_headers` on an expectation matches request headers: every entry must match; a bare string is an exact value match, `*` requires the header to be present, a `re:` prefix marks a regex against the value and an empty string means the header is not required; names compare case-insensitively, a header missing from the request fails the match unless not required, any value of a repeated header satisfies the rule, and bad regexes are rejected with `400`; honored in startup config files (YAML and JSON) and the Go client payload
+- `GET /api/history?limit=N&since=<RFC3339>` filters the history: `limit` returns the newest N entries (oldest first), `since` only entries recorded strictly after that instant, and every entry now carries a monotonic `id` that keeps counting across `DELETE /api/history`; client method `GetHistoryFiltered(ctx, HistoryFilter{Limit, Since})`
 - `PATCH /api/expectation/{id}` merges only the fields supplied in the body into an existing expectation; fields the body omits keep their stored values, the merged result is validated like a PUT body, and `PUT` stays a full replace
 - Client method `PatchExpectation(ctx, id, patch)` sends the merge via `ExpectationPatch`; `nil` fields are left out of the request
 
@@ -28,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** an unmatched request now gets a plain-text `404` body (it was empty) and an `X-Mock-Server: unmatched` header, listing up to 5 near-miss expectations (method and path match, body or headers do not) by `id`
 - `/api/history` and `DELETE /api/expectations` are now reserved API routes and can no longer be mocked
 - **Breaking:** `POST /api/expectation` and `PUT /api/expectation/{id}` reject unknown JSON fields; clients sending extra fields now get `400` naming the field
+- `GET /api/history` now returns `400` for unknown query parameters, a non-positive or non-integer `limit` and a malformed `since` (they were silently ignored)
 
 ### Fixed
 - On `SIGINT`/`SIGTERM` the server now waits up to 10 s for in-flight requests (including delayed ones) before exiting, instead of dropping them

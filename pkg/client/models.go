@@ -65,8 +65,17 @@ type MatchStatus struct {
 	TimedOut bool `json:"timed_out,omitempty"`
 }
 
+// HistoryFilter narrows GET /api/history. Zero values mean no filter:
+// Limit returns only the newest Limit entries, Since only entries recorded
+// strictly after Since.
+type HistoryFilter struct {
+	Limit int
+	Since time.Time
+}
+
 // HistoryEntry is a request received by the mock server.
 type HistoryEntry struct {
+	ID              int64               `json:"id"`
 	Date            time.Time           `json:"date"`
 	Method          string              `json:"method"`
 	Path            string              `json:"path"`

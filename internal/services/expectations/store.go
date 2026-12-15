@@ -35,6 +35,7 @@ type Store struct {
 	expectations []*models.Expectation
 	history      []models.HistoryItem
 	historyLimit int
+	nextID       int64         // id assigned to the next recorded history item; never reset
 	waiting      int           // waiters currently blocked in Wait; guarded by mu
 	changed      chan struct{} // closed and recreated on changes that may release a waiter; guarded by mu
 	mu           sync.RWMutex
@@ -192,6 +193,8 @@ func (s *Store) AddHistory(item models.HistoryItem) {
 // appendHistoryLocked appends item, dropping the oldest past the limit.
 // Callers must hold s.mu.
 func (s *Store) appendHistoryLocked(item models.HistoryItem) {
+	s.nextID++
+	item.ID = s.nextID
 	s.history = append(s.history, item)
 	if s.historyLimit > 0 && len(s.history) > s.historyLimit {
 		s.history[0] = models.HistoryItem{}
@@ -251,6 +254,27 @@ func (s *Store) GetHistory(reverse bool) []models.HistoryItem {
 	}
 
 	return reversed
+}
+
+// GetHistoryFiltered returns history entries recorded strictly after since
+// (zero time: all of them), capped to the newest limit entries (limit <= 0:
+// all), oldest first.
+func (s *Store) GetHistoryFiltered(since time.Time, limit int) []models.HistoryItem {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	items := s.history
+	if !since.IsZero() {
+		for len(items) > 0 && !items[0].Date.After(since) {
+			items = items[1:]
+		}
+	}
+	if limit > 0 && len(items) > limit {
+		items = items[len(items)-limit:]
+	}
+	out := make([]models.HistoryItem, len(items))
+	copy(out, items)
+	return out
 }
 
 // DumpAvailableExpectations return available expectations

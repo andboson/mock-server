@@ -194,6 +194,21 @@ paths:
     get:
       summary: Get received requests, oldest first
       operationId: getHistory
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Return only the newest N entries, still listed oldest first. Larger than the history returns all of it.
+          schema:
+            type: integer
+            minimum: 1
+        - name: since
+          in: query
+          required: false
+          description: Only entries recorded strictly after this RFC3339 instant. With limit, since filters first, then limit takes the newest N.
+          schema:
+            type: string
+            format: date-time
       responses:
         '200':
           description: List of received requests
@@ -203,6 +218,8 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/HistoryEntry'
+        '400':
+          description: Unknown query parameter, invalid limit or malformed since
     delete:
       summary: Clear request history
       operationId: clearHistory
@@ -368,6 +385,9 @@ components:
     HistoryEntry:
       type: object
       properties:
+        id:
+          type: integer
+          description: Monotonic id assigned when the entry was recorded; strictly increasing per entry and keeps counting across DELETE /api/history, so a caller can assert nothing new since id N without timestamp comparison
         date:
           type: string
           format: date-time

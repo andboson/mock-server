@@ -125,6 +125,22 @@ func (c *Client) GetHistory(ctx context.Context) ([]HistoryEntry, error) {
 	return resp, nil
 }
 
+// GetHistoryFiltered returns received requests, oldest first, narrowed by f.
+func (c *Client) GetHistoryFiltered(ctx context.Context, f HistoryFilter) ([]HistoryEntry, error) {
+	q := url.Values{}
+	if f.Limit > 0 {
+		q.Set("limit", strconv.Itoa(f.Limit))
+	}
+	if !f.Since.IsZero() {
+		q.Set("since", f.Since.Format(time.RFC3339Nano))
+	}
+	var resp []HistoryEntry
+	if err := c.do(ctx, http.MethodGet, "/api/history?"+q.Encode(), nil, &resp); err != nil {
+		return nil, fmt.Errorf("failed to get history: %w", err)
+	}
+	return resp, nil
+}
+
 // ClearHistory removes all recorded requests.
 func (c *Client) ClearHistory(ctx context.Context) error {
 	if err := c.do(ctx, http.MethodDelete, "/api/history", nil, nil); err != nil {
