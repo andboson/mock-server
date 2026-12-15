@@ -75,9 +75,12 @@ func (h *Server) ServeMocks(w http.ResponseWriter, r *http.Request) {
 
 	// A match is recorded together with its history entry under a single store
 	// lock, so a waiter released by the count can already read the entry.
+	// Probe traffic: unmatched /api/* requests are orchestration probes, not
+	// application traffic, so they are not recorded. /healthz has its own route
+	// and never reaches this handler. A matched expectation is still recorded.
 	if found {
 		h.store.RecordMatch(exp, item)
-	} else if item != nil {
+	} else if item != nil && !strings.HasPrefix(r.URL.Path, "/api/") {
 		h.store.AddHistory(*item)
 	}
 
