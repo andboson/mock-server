@@ -220,3 +220,15 @@ func TestLoadExpectationsFromTestData(t *testing.T) {
 		require.Equal(t, 200, e.StatusCode)
 	})
 }
+
+func TestNewConfig_ProxyTarget(t *testing.T) {
+	t.Setenv("PROXY_TARGET", "")
+	c, err := NewConfig()
+	require.NoError(t, err)
+	require.Empty(t, c.ProxyTarget(), "unset PROXY_TARGET means record/proxy mode is off")
+
+	t.Setenv("PROXY_TARGET", "https://api.example.com")
+	c, err = NewConfig()
+	require.NoError(t, err)
+	require.Equal(t, "https://api.example.com", c.ProxyTarget())
+}

@@ -1,0 +1,222 @@
+package server
+
+import (
+	"bytes"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+
+	"github.com/andboson/mock-server/internal/services/expectations"
+
+	"github.com/stretchr/testify/require"
+)
+
+func newProxyTestServer(t *testing.T, target string) (*Server, *expectations.Store) {
+	t.Helper()
+	srv, store := newTestServer(t)
+	srv.SetProxyTarget(target)
+	return srv, store
+}
+
+func doWithHeaders(t *testing.T, srv *Server, method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	w := httptest.NewRecorder()
+	srv.server.Handler.ServeHTTP(w, req)
+
+	return w
+}
+
+func TestServer_Proxy_OffByDefault(t *testing.T) {
+	var hits atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+	_ = upstream
+
+	srv, _ := newTestServer(t) // no proxy target set
+	w := do(srv, http.MethodGet, "/v1/charges", "")
+	require.Equal(t, http.StatusNotFound, w.Code)
+	require.Equal(t, "unmatched", w.Header().Get("X-Mock-Server"))
+	require.Zero(t, hits.Load())
+}
+
+func TestServer_Proxy_ForwardSaveReplay(t *testing.T) {
+	var hits atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		require.Equal(t, "/v1/charges", r.URL.Path)
+		if hits.Load() == 1 {
+			require.Equal(t, "Bearer x", r.Header.Get("Authorization"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"id":"ch_1"}`))
+	}))
+	defer upstream.Close()
+
+	srv, store := newProxyTestServer(t, upstream.URL)
+
+	w := doWithHeaders(t, srv, http.MethodPost, "/v1/charges", `{"amount":100}`, map[string]string{"Authorization": "Bearer x"})
+	require.Equal(t, http.StatusCreated, w.Code)
+	require.Equal(t, "application/json", w.Header().Get("Content-Type"))
+	require.Equal(t, `{"id":"ch_1"}`, w.Body.String())
+	require.Equal(t, int32(1), hits.Load())
+
+	// A saved expectation exists covering method+path+body.
+	dump := store.DumpAvailableExpectations()
+	require.Len(t, dump, 1)
+	require.NotNil(t, dump[0].Method)
+	require.Equal(t, "POST", *dump[0].Method)
+	require.NotNil(t, dump[0].Path)
+	require.Equal(t, "/v1/charges", *dump[0].Path)
+	require.NotEmpty(t, dump[0].RequestJSON, "JSON body is saved as request_json")
+	require.Nil(t, dump[0].Request)
+	require.Equal(t, http.StatusCreated, dump[0].StatusCode)
+	require.Equal(t, `{"id":"ch_1"}`, dump[0].MockResponse)
+
+	// Replay: same request matches the saved expectation, upstream is not hit again.
+	w = doWithHeaders(t, srv, http.MethodPost, "/v1/charges", `{"amount":100}`, map[string]string{"Authorization": "Bearer x"})
+	require.Equal(t, http.StatusCreated, w.Code)
+	require.Equal(t, `{"id":"ch_1"}`, w.Body.String())
+	require.Equal(t, int32(1), hits.Load())
+
+	// A different body does not match: it is forwarded again.
+	w = doWithHeaders(t, srv, http.MethodPost, "/v1/charges", `{"amount":200}`, nil)
+	require.Equal(t, http.StatusCreated, w.Code)
+	require.Equal(t, int32(2), hits.Load())
+}
+
+func TestServer_Proxy_ExactBodyMatch(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("plain"))
+	}))
+	defer upstream.Close()
+
+	srv, store := newProxyTestServer(t, upstream.URL)
+
+	do(srv, http.MethodPost, "/v1/legacy", "raw-body")
+
+	dump := store.DumpAvailableExpectations()
+	require.Len(t, dump, 1)
+	require.Nil(t, dump[0].RequestJSON, "non-JSON body is not saved as request_json")
+	require.NotNil(t, dump[0].Request)
+	require.Equal(t, "raw-body", *dump[0].Request)
+}
+
+func TestServer_Proxy_HeaderRedaction(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Authorization", "Bearer secret")
+		w.Header().Set("Set-Cookie", "id=xyz")
+		w.Header().Set("Proxy-Authorization", "Basic secret")
+		w.Header().Set("X-Api-Key", "key-123")
+		w.Header().Set("X-Custom", "keep-me")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+
+	srv, store := newProxyTestServer(t, upstream.URL)
+	do(srv, http.MethodGet, "/v1/whoami", "")
+
+	dump := store.DumpAvailableExpectations()
+	require.Len(t, dump, 1)
+	hdrs := dump[0].ResponseHeaders
+	require.Equal(t, "[REDACTED]", hdrs["Authorization"])
+	require.Equal(t, "[REDACTED]", hdrs["Set-Cookie"])
+	require.Equal(t, "[REDACTED]", hdrs["Proxy-Authorization"])
+	require.Equal(t, "[REDACTED]", hdrs["X-Api-Key"])
+	require.Equal(t, "keep-me", hdrs["X-Custom"])
+	require.NotContains(t, hdrs, "Content-Length")
+	require.NotContains(t, hdrs, "Connection")
+}
+
+func TestSavedHeaders_RedactsAllNames(t *testing.T) {
+	// Go's transport drops request-only headers (Cookie) from responses, so
+	// the full redaction list is covered here directly.
+	h := http.Header{}
+	for _, name := range []string{"Authorization", "Cookie", "Set-Cookie", "Proxy-Authorization", "X-Api-Key"} {
+		h.Add(name, "secret")
+	}
+	h.Add("Connection", "keep-alive")
+	h.Add("Content-Length", "42")
+	h.Add("X-Keep", "fine")
+
+	out := savedHeaders(h)
+	for _, name := range []string{"Authorization", "Cookie", "Set-Cookie", "Proxy-Authorization", "X-Api-Key"} {
+		require.Equal(t, "[REDACTED]", out[name], name)
+	}
+	require.NotContains(t, out, "Connection")
+	require.NotContains(t, out, "Content-Length")
+	require.Equal(t, "fine", out["X-Keep"])
+}
+
+func TestServer_Proxy_ApiPathsNotProxied(t *testing.T) {
+	var hits atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+	}))
+	defer upstream.Close()
+
+	srv, _ := newProxyTestServer(t, upstream.URL)
+
+	w := do(srv, http.MethodGet, "/api/whatever", "")
+	require.Equal(t, http.StatusNotFound, w.Code)
+	require.Equal(t, "unmatched", w.Header().Get("X-Mock-Server"))
+	require.Zero(t, hits.Load(), "/api/ paths are never proxied")
+}
+
+func TestServer_Proxy_UpstreamError(t *testing.T) {
+	dead := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	target := dead.URL
+	dead.Close() // target is now unreachable
+
+	srv, store := newProxyTestServer(t, target)
+
+	w := do(srv, http.MethodGet, "/v1/charges", "")
+	require.Equal(t, http.StatusBadGateway, w.Code)
+	require.Empty(t, store.DumpAvailableExpectations(), "nothing is saved on upstream error")
+
+	history := store.GetHistory(false)
+	require.Len(t, history, 1)
+	require.False(t, history[0].MockMatched, "history entry stays unmatched")
+}
+
+func TestServer_Proxy_RedirectsNotFollowed(t *testing.T) {
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/elsewhere", http.StatusFound)
+	}))
+	defer target.Close()
+
+	srv, _ := newProxyTestServer(t, target.URL)
+
+	w := do(srv, http.MethodGet, "/v1/charges", "")
+	require.Equal(t, http.StatusFound, w.Code, "the 3xx is returned as-is, not followed")
+	require.Equal(t, "/elsewhere", w.Header().Get("Location"))
+}
+
+func TestServer_Proxy_MatchedHistoryRecorded(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer upstream.Close()
+
+	srv, store := newProxyTestServer(t, upstream.URL)
+	do(srv, http.MethodGet, "/v1/charges", "")
+
+	dump := store.DumpAvailableExpectations()
+	require.Len(t, dump, 1)
+
+	history := store.GetHistory(false)
+	require.Len(t, history, 1)
+	require.True(t, history[0].MockMatched)
+	require.Equal(t, dump[0].ID.String(), history[0].ExpectationID)
+	require.Equal(t, "ok", history[0].BodyMock)
+}

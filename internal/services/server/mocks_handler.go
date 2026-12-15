@@ -73,6 +73,14 @@ func (h *Server) ServeMocks(w http.ResponseWriter, r *http.Request) {
 		item = histItem
 	}
 
+	// Record/proxy mode: forward unmatched non-/api/ requests to the
+	// allowlisted upstream; serveProxy owns the history recording here.
+	if !found && h.proxy != nil && !strings.HasPrefix(r.URL.Path, "/api/") {
+		h.serveProxy(w, r, bodyBytes, bodyStr, item)
+
+		return
+	}
+
 	// A match is recorded together with its history entry under a single store
 	// lock, so a waiter released by the count can already read the entry.
 	// Probe traffic: unmatched /api/* requests are orchestration probes, not
