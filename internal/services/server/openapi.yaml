@@ -286,7 +286,7 @@ components:
         id:
           type: string
           format: uuid
-          description: "Optional caller-supplied UUID; an expectation with that ID is replaced (upsert, matched count reset), a fresh ID is created. Omitted: a fresh UUID is generated."
+          description: "Optional caller-supplied UUID; an expectation with that ID is replaced (upsert, matched count reset), a fresh ID is created. Omitted or zero (00000000-0000-0000-0000-000000000000): a fresh UUID is generated."
         name:
           type: string
           description: Optional display-only label; never used for matching, duplicates allowed
