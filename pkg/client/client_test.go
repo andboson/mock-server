@@ -194,6 +194,26 @@ func Test_Client_History(t *testing.T) {
 	require.NoError(t, c.ClearHistory(context.Background()))
 }
 
+func Test_Client_GetHistoryFiltered(t *testing.T) {
+	mark := time.Now()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/api/history", r.URL.Path)
+		q := r.URL.Query()
+		assert.Equal(t, "3", q.Get("limit"))
+		since, err := time.Parse(time.RFC3339, q.Get("since"))
+		require.NoError(t, err)
+		assert.WithinDuration(t, mark, since, time.Minute)
+		require.NoError(t, json.NewEncoder(w).Encode([]HistoryEntry{{Seq: 7, Method: "GET", Path: "/a"}}))
+	}))
+	defer server.Close()
+
+	c := New(server.URL, nil)
+	h, err := c.GetHistoryFiltered(context.Background(), HistoryFilter{Limit: 3, Since: mark})
+	require.NoError(t, err)
+	require.Len(t, h, 1)
+	assert.Equal(t, int64(7), h[0].Seq)
+}
+
 func Test_Client_NameFieldsDecoded(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)

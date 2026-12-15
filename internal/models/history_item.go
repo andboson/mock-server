@@ -15,6 +15,7 @@ import (
 
 type HistoryItem struct {
 	http.Request
+	Seq             int64 // monotonic sequence assigned when recorded; survives ClearHistory
 	BodyOriginal    string
 	BodyMock        string
 	Dump            string
@@ -101,6 +102,7 @@ func (h *History) AddItem(item HistoryItem) {
 
 // HistoryEntry is the JSON view of a HistoryItem.
 type HistoryEntry struct {
+	Seq             int64               `json:"seq"`
 	Date            time.Time           `json:"date"`
 	Method          string              `json:"method"`
 	Path            string              `json:"path"`
@@ -117,6 +119,7 @@ type HistoryEntry struct {
 // Entry converts the item to its JSON view.
 func (hi *HistoryItem) Entry() HistoryEntry {
 	e := HistoryEntry{
+		Seq:             hi.Seq,
 		Date:            hi.Date,
 		Method:          hi.Method,
 		Headers:         map[string][]string{},
