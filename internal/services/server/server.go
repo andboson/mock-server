@@ -66,6 +66,7 @@ func NewServer(addr string, tpls *templates.Templates, store *expectations.Store
 	mux.HandleFunc("DELETE /api/history", s.ClearHistoryHandler)
 	mux.HandleFunc("GET /expectations-ui", s.ExpectationsUIHandler)
 	mux.HandleFunc("GET /openapi.yaml", s.OpenAPISpecHandler)
+	mux.HandleFunc("/healthz", s.HealthzHandler)
 	mux.Handle("/", s.createHTTPHandler())
 
 	return s
@@ -99,6 +100,12 @@ func (s *Server) Stop(ctx context.Context) error {
 func (s *Server) OpenAPISpecHandler(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/yaml")
 	_, _ = w.Write([]byte(openAPISpec))
+}
+
+// HealthzHandler answers liveness probes with 200. It is an explicit route for
+// every method, so probe traffic never reaches the mock handler and is not recorded.
+func (s *Server) HealthzHandler(w http.ResponseWriter, _ *http.Request) {
+	w.WriteHeader(http.StatusOK)
 }
 
 // ExpectationsUIHandler serves the expectations management UI

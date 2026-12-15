@@ -250,8 +250,11 @@ The server provides a REST API to manage expectations dynamically.
 - `PUT /api/expectations`: Replace all expectations with the JSON array in the body (the format the dashboard exports). Each expectation gets a fresh ID and match count, and any `id` in the input is ignored; the new IDs are returned in input order. An empty array clears the set. Entries already in `GET /api/history` keep their old `expectation_id`, which no longer exists after a replace.
 - `GET /api/history`: Get received requests as JSON, oldest first. Each entry has `id` (a monotonic id assigned when the entry was recorded; it keeps counting across `DELETE /api/history`, so a caller can assert "nothing new since id N" without timestamp comparison), `method`, `path`, `query`, `headers`, `body`, `matched`, `expectation_id` and `expectation_name` (the expectation that answered it, if any), `response` and `curl`. Capped by `HISTORY_LIMIT`. Optional params: `limit=N` returns only the newest N entries (oldest first), `since=<RFC3339>` only entries recorded strictly after that instant; with both, `since` filters first, then `limit` takes the newest N. Unknown query parameters, a non-positive `limit` or a malformed `since` are rejected with `400`.
 - `DELETE /api/history`: Clear the request history (the `id` counter keeps counting).
+- `GET /healthz`: Returns `200` whenever the server is serving - the health probe to point an orchestrator or an agent at.
 
 Paths under `/api/expectation`, `/api/expectations` and `/api/history` are reserved for this API and can't be mocked.
+
+Probe traffic is never recorded in the request history or the dashboard: `GET /healthz`, `GET /openapi.yaml` and requests to `/api/*` paths that match no registered route are excluded (other methods on `/healthz` are answered too). Health checks and spec fetches would otherwise show up as unmatched entries, indistinguishable from real application traffic; paths that merely look similar (`/healthzfoo`, `/apixyz`) are still recorded and can match expectations.
 
 `POST`, `PUT` and `PATCH` accept only the fields listed under [Expectation Format](#expectation-format), plus `id`, a UUID that is ignored, so that an exported expectation can be sent back. An unknown field, an invalid regex or a file mock response that can't be loaded returns `400` with the reason.
 
@@ -270,7 +273,8 @@ An OpenAPI 3.0 specification is served by the running server at `GET /openapi.ya
 An agent pointed only at a running server URL can discover and drive the whole API with `curl`:
 
 - `GET /openapi.yaml` returns the OpenAPI 3.0 spec.
-- `GET /api/expectations` lists the registered expectations - use it as a readiness probe: the server is up once it answers.
+- `GET /healthz` returns `200` while the server is serving - use it to wait for startup; probe traffic is kept out of the history (see [Endpoints](#endpoints)).
+- `GET /api/expectations` lists the registered expectations.
 
 Field-name cheat sheet (the fields agents get wrong):
 
