@@ -27,8 +27,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ExpectationId'
+        '200':
+          description: Expectation with the supplied `id` replaced (upsert); the response carries the same ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExpectationId'
         '400':
-          description: Invalid JSON, unknown field, invalid regex, `times` below 1 or file-based mock response
+          description: Invalid JSON, unknown field, unparseable `id`, invalid regex, `times` below 1 or file-based mock response
         '500':
           description: Internal server error
   /api/expectation/{id}:
@@ -280,7 +286,7 @@ components:
         id:
           type: string
           format: uuid
-          description: Ignored; accepted so that an exported expectation can be sent back
+          description: "Optional caller-supplied UUID; an expectation with that ID is replaced (upsert, matched count reset), a fresh ID is created. Omitted: a fresh UUID is generated."
         name:
           type: string
           description: Optional display-only label; never used for matching, duplicates allowed

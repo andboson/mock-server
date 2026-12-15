@@ -109,6 +109,43 @@ func TestStore_AddExpectation(t *testing.T) {
 	}
 }
 
+func TestStore_AddExpectation_CallerSuppliedID(t *testing.T) {
+	t.Run("Uses the supplied ID", func(t *testing.T) {
+		s := NewStore()
+		id := uuid.New()
+		require.NoError(t, s.AddExpectation(&models.Expectation{
+			ID:     id,
+			Method: strPtr("GET"),
+			Path:   strPtr("/x"),
+		}))
+
+		got, err := s.GetExpectation(id.String())
+		require.NoError(t, err)
+		require.Equal(t, id, got.ID)
+	})
+
+	t.Run("Replaces an existing expectation on collision", func(t *testing.T) {
+		s := NewStore()
+		id := uuid.New()
+		first := &models.Expectation{ID: id, Method: strPtr("GET"), Path: strPtr("/old")}
+		require.NoError(t, s.AddExpectation(first))
+		s.RecordMatch(first, nil)
+		s.RecordMatch(first, nil)
+
+		require.NoError(t, s.AddExpectation(&models.Expectation{
+			ID:           id,
+			Method:       strPtr("POST"),
+			Path:         strPtr("/new"),
+			MatchedCount: 9,
+		}))
+
+		exps := s.DumpAvailableExpectations()
+		require.Len(t, exps, 1)
+		require.Equal(t, strPtr("/new"), exps[0].Path)
+		require.Equal(t, 0, exps[0].MatchedCount)
+	})
+}
+
 func TestStore_AddExpectation_FileLoading(t *testing.T) {
 	// Create temporary file
 	tmpDir := t.TempDir()

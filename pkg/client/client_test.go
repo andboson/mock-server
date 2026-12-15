@@ -41,6 +41,29 @@ func Test_Client_CreateExpectation_Success(t *testing.T) {
 	assert.Equal(t, expectedID, resp.ID)
 }
 
+func Test_Client_CreateExpectation_WithSuppliedID(t *testing.T) {
+	supplied := "11111111-1111-4111-8111-111111111111"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req map[string]any
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+		assert.Equal(t, supplied, req["id"])
+
+		w.WriteHeader(http.StatusOK) // upsert
+		require.NoError(t, json.NewEncoder(w).Encode(ExpectationID{ID: supplied}))
+	}))
+	defer server.Close()
+
+	c := New(server.URL, nil)
+	resp, err := c.CreateExpectation(t.Context(), ExpectationCreate{
+		ID:     supplied,
+		Method: "GET",
+		Path:   "/test",
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, supplied, resp.ID)
+}
+
 func Test_Client_UpdateExpectation_Success(t *testing.T) {
 	expectedID := "12345"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
