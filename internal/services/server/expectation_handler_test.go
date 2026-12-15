@@ -483,7 +483,9 @@ func TestServer_ExportedExpectationCanBeReposted(t *testing.T) {
 
 	resp := postExpectation(srv, string(exported[0]))
 	defer func() { _ = resp.Body.Close() }()
-	require.Equal(t, http.StatusCreated, resp.StatusCode)
+	require.Equal(t, http.StatusOK, resp.StatusCode) // the export carries its ID: upsert, not a duplicate
+
+	require.Len(t, store.DumpAvailableExpectations(), 1)
 }
 
 // TestServer_GoClientPayloadsAccepted guards against pkg/client sending a field the strict API does not know.
@@ -733,6 +735,60 @@ func TestServer_TimesValidation(t *testing.T) {
 		requireBadRequest(t, postExpectation(srv, payload), "times must be at least 1")
 		require.Empty(t, store.DumpAvailableExpectations())
 	}
+}
+
+func TestServer_AddExpectationHandler_CallerSuppliedID(t *testing.T) {
+	t.Run("Creates under the supplied ID and reports it", func(t *testing.T) {
+		store := expectations.NewStore()
+		srv := &Server{store: store}
+		id := uuid.NewString()
+
+		resp := postExpectation(srv, `{"id":"`+id+`","method":"GET","path":"/x","status":200,"mock":"ok"}`)
+		require.Equal(t, http.StatusCreated, resp.StatusCode)
+
+		var body map[string]string
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+		require.Equal(t, id, body["id"])
+
+		stored, err := store.GetExpectation(id)
+		require.NoError(t, err)
+		require.NotNil(t, stored)
+	})
+
+	t.Run("Upserts an existing ID with 200", func(t *testing.T) {
+		store := expectations.NewStore()
+		srv := &Server{store: store}
+		id := uuid.NewString()
+
+		created := postExpectation(srv, `{"id":"`+id+`","method":"GET","path":"/old","status":200,"mock":"ok"}`)
+		require.Equal(t, http.StatusCreated, created.StatusCode)
+		require.NoError(t, created.Body.Close())
+
+		stored, err := store.GetExpectation(id)
+		require.NoError(t, err)
+		store.RecordMatch(stored, nil)
+
+		resp := postExpectation(srv, `{"id":"`+id+`","method":"POST","path":"/new","status":201,"mock":"ok"}`)
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		var body map[string]string
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+		require.Equal(t, id, body["id"])
+
+		exps := store.DumpAvailableExpectations()
+		require.Len(t, exps, 1)
+		require.Equal(t, "/new", *exps[0].Path)
+		require.Zero(t, exps[0].MatchedCount)
+	})
+
+	t.Run("Rejects an unparseable ID", func(t *testing.T) {
+		store := expectations.NewStore()
+		srv := &Server{store: store}
+
+		requireBadRequest(t, postExpectation(srv, `{"id":"not-a-uuid","method":"GET","path":"/x","status":200,"mock":"ok"}`), "Invalid request body")
+		require.Empty(t, store.DumpAvailableExpectations())
+	})
 }
 
 func TestServer_MatchedCountNotAcceptedOnCreate(t *testing.T) {

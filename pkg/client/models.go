@@ -23,6 +23,7 @@ type Expectation struct {
 
 // ExpectationCreate represents the payload to create a new expectation.
 type ExpectationCreate struct {
+	ID             string            `json:"id,omitempty"` // optional caller-supplied UUID; an existing ID upserts
 	Name           string            `json:"name,omitempty"`
 	Method         string            `json:"method"`
 	Path           string            `json:"path"`

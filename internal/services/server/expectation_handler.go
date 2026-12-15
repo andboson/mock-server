@@ -13,6 +13,8 @@ import (
 
 	"github.com/andboson/mock-server/internal/models"
 	"github.com/andboson/mock-server/internal/services/expectations"
+
+	"github.com/google/uuid"
 )
 
 const errFileMock = "file-based mock responses cannot be set via the API"
@@ -54,13 +56,24 @@ func (h *Server) AddExpectationHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, errFileMock, http.StatusBadRequest)
 		return
 	}
+	// An existing ID upserts (200), a fresh ID is created (201). The check and
+	// the add do not share a lock: concurrent POSTs of one ID may swap the
+	// statuses; the stored data is the same either way.
+	// ponytail: pre-check only for the status; make AddExpectation report the
+	// upsert if the status ever has to be exact.
+	status := http.StatusCreated
+	if req.ID != uuid.Nil {
+		if _, err := h.store.GetExpectation(req.ID.String()); err == nil {
+			status = http.StatusOK
+		}
+	}
 	if err := h.store.AddExpectation(&req); err != nil {
 		log.Printf("Failed to add expectation: %v", err)
 		http.Error(w, fmt.Sprintf("Failed to add expectation: %v", err), storeErrorStatus(err))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
+	w.WriteHeader(status)
 	// Return the ID of the created expectation
 	if err := json.NewEncoder(w).Encode(map[string]any{
 		"id": req.ID,

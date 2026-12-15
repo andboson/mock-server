@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/andboson/mock-server/internal/models"
+
+	"github.com/google/uuid"
 )
 
 // maxWaiters caps how many requests may block in Wait at once; the next one
@@ -72,7 +74,9 @@ func prepare(e *models.Expectation) error {
 }
 
 // AddExpectation adds a new expectation to the store.
-// It compiles the expectation's regexes before adding.
+// It compiles the expectation's regexes before adding. A non-zero ID is
+// honored: an expectation with that ID is replaced in place (upsert); an
+// empty ID gets a fresh one.
 func (s *Store) AddExpectation(e *models.Expectation) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -80,8 +84,19 @@ func (s *Store) AddExpectation(e *models.Expectation) error {
 		return err
 	}
 
-	e.CreateID()
 	e.MatchedCount = 0 // the request body may carry matched_count; a new expectation starts at zero
+
+	if e.ID != uuid.Nil {
+		for i, existing := range s.expectations {
+			if existing.ID == e.ID {
+				s.expectations[i] = e
+
+				return nil
+			}
+		}
+	} else {
+		e.CreateID()
+	}
 
 	s.expectations = append(s.expectations, e)
 
