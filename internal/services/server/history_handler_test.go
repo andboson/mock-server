@@ -118,39 +118,39 @@ func TestServer_History_Since(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, w.Code)
 }
 
-func TestServer_History_Seq(t *testing.T) {
+func TestServer_History_ID(t *testing.T) {
 	srv, store := newTestServer(t)
 	exp := models.Expectation{Method: strPtr("GET"), Path: strPtr("^/seq$"), MockResponse: "ok"}
 	require.NoError(t, store.AddExpectation(&exp))
 
-	getSeqs := func() []int64 {
+	getIDs := func() []int64 {
 		w := do(srv, http.MethodGet, "/api/history", "")
 		require.Equal(t, http.StatusOK, w.Code)
 		var entries []models.HistoryEntry
 		require.NoError(t, json.NewDecoder(w.Body).Decode(&entries))
-		seqs := make([]int64, len(entries))
+		ids := make([]int64, len(entries))
 		for i, e := range entries {
-			seqs[i] = e.Seq
+			ids[i] = e.ID
 		}
-		return seqs
+		return ids
 	}
 
 	for i := range 3 {
 		require.Equal(t, http.StatusOK, do(srv, http.MethodGet, fmt.Sprintf("/seq?n=%d", i), "").Code)
 	}
-	seqs := getSeqs()
-	require.Len(t, seqs, 3)
-	for i := 1; i < len(seqs); i++ {
-		require.Greater(t, seqs[i], seqs[i-1], "seq must strictly increase")
+	ids := getIDs()
+	require.Len(t, ids, 3)
+	for i := 1; i < len(ids); i++ {
+		require.Greater(t, ids[i], ids[i-1], "id must strictly increase")
 	}
-	last := seqs[len(seqs)-1]
+	last := ids[len(ids)-1]
 
 	require.Equal(t, http.StatusNoContent, do(srv, http.MethodDelete, "/api/history", "").Code)
 	require.Equal(t, http.StatusOK, do(srv, http.MethodGet, "/seq?n=9", "").Code)
 
-	seqs = getSeqs()
-	require.Len(t, seqs, 1)
-	require.Greater(t, seqs[0], last, "seq keeps counting across DELETE /api/history")
+	ids = getIDs()
+	require.Len(t, ids, 1)
+	require.Greater(t, ids[0], last, "id keeps counting across DELETE /api/history")
 }
 
 func TestServer_History_LimitAndSince(t *testing.T) {

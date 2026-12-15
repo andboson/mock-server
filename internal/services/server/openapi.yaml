@@ -385,9 +385,9 @@ components:
     HistoryEntry:
       type: object
       properties:
-        seq:
+        id:
           type: integer
-          description: Monotonic sequence number assigned when the entry was recorded; strictly increasing per entry and keeps counting across DELETE /api/history, so a caller can assert nothing new since seq N without timestamp comparison
+          description: Monotonic id assigned when the entry was recorded; strictly increasing per entry and keeps counting across DELETE /api/history, so a caller can assert nothing new since id N without timestamp comparison
         date:
           type: string
           format: date-time

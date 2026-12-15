@@ -75,7 +75,7 @@ type HistoryFilter struct {
 
 // HistoryEntry is a request received by the mock server.
 type HistoryEntry struct {
-	Seq             int64               `json:"seq"`
+	ID              int64               `json:"id"`
 	Date            time.Time           `json:"date"`
 	Method          string              `json:"method"`
 	Path            string              `json:"path"`

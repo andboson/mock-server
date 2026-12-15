@@ -35,7 +35,7 @@ type Store struct {
 	expectations []*models.Expectation
 	history      []models.HistoryItem
 	historyLimit int
-	nextSeq      int64         // seq assigned to the next recorded history item; never reset
+	nextID       int64         // id assigned to the next recorded history item; never reset
 	waiting      int           // waiters currently blocked in Wait; guarded by mu
 	changed      chan struct{} // closed and recreated on changes that may release a waiter; guarded by mu
 	mu           sync.RWMutex
@@ -193,8 +193,8 @@ func (s *Store) AddHistory(item models.HistoryItem) {
 // appendHistoryLocked appends item, dropping the oldest past the limit.
 // Callers must hold s.mu.
 func (s *Store) appendHistoryLocked(item models.HistoryItem) {
-	s.nextSeq++
-	item.Seq = s.nextSeq
+	s.nextID++
+	item.ID = s.nextID
 	s.history = append(s.history, item)
 	if s.historyLimit > 0 && len(s.history) > s.historyLimit {
 		s.history[0] = models.HistoryItem{}

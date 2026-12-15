@@ -203,7 +203,7 @@ func Test_Client_GetHistoryFiltered(t *testing.T) {
 		since, err := time.Parse(time.RFC3339, q.Get("since"))
 		require.NoError(t, err)
 		assert.WithinDuration(t, mark, since, time.Minute)
-		require.NoError(t, json.NewEncoder(w).Encode([]HistoryEntry{{Seq: 7, Method: "GET", Path: "/a"}}))
+		require.NoError(t, json.NewEncoder(w).Encode([]HistoryEntry{{ID: 7, Method: "GET", Path: "/a"}}))
 	}))
 	defer server.Close()
 
@@ -211,7 +211,7 @@ func Test_Client_GetHistoryFiltered(t *testing.T) {
 	h, err := c.GetHistoryFiltered(context.Background(), HistoryFilter{Limit: 3, Since: mark})
 	require.NoError(t, err)
 	require.Len(t, h, 1)
-	assert.Equal(t, int64(7), h[0].Seq)
+	assert.Equal(t, int64(7), h[0].ID)
 }
 
 func Test_Client_NameFieldsDecoded(t *testing.T) {
