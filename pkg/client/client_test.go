@@ -208,7 +208,7 @@ func Test_Client_GetHistoryFiltered(t *testing.T) {
 	defer server.Close()
 
 	c := New(server.URL, nil)
-	h, err := c.GetHistoryFiltered(context.Background(), HistoryFilter{Limit: 3, Since: mark})
+	h, err := c.GetHistoryFiltered(t.Context(), HistoryFilter{Limit: 3, Since: mark})
 	require.NoError(t, err)
 	require.Len(t, h, 1)
 	assert.Equal(t, int64(7), h[0].ID)

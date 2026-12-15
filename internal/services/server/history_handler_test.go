@@ -90,7 +90,7 @@ func TestServer_History_Limit(t *testing.T) {
 	require.NoError(t, json.NewDecoder(w.Body).Decode(&entries))
 	require.Len(t, entries, 3)
 
-	for _, bad := range []string{"0", "-1", "abc"} {
+	for _, bad := range []string{"0", "-1", "abc", ""} {
 		w = do(srv, http.MethodGet, "/api/history?limit="+bad, "")
 		require.Equal(t, http.StatusBadRequest, w.Code, "limit=%s must be rejected", bad)
 	}
@@ -114,8 +114,18 @@ func TestServer_History_Since(t *testing.T) {
 	require.Equal(t, "n=1", entries[0].Query)
 	require.Equal(t, "n=2", entries[1].Query)
 
-	w = do(srv, http.MethodGet, "/api/history?since=not-a-time", "")
-	require.Equal(t, http.StatusBadRequest, w.Code)
+	for _, bad := range []string{"not-a-time", ""} {
+		w = do(srv, http.MethodGet, "/api/history?since="+bad, "")
+		require.Equal(t, http.StatusBadRequest, w.Code, "since=%s must be rejected", bad)
+	}
+}
+
+func TestServer_History_DuplicateParams(t *testing.T) {
+	srv, _ := newTestServer(t)
+	for _, path := range []string{"/api/history?limit=1&limit=2", "/api/history?since=a&since=b"} {
+		w := do(srv, http.MethodGet, path, "")
+		require.Equal(t, http.StatusBadRequest, w.Code, path)
+	}
 }
 
 func TestServer_History_ID(t *testing.T) {

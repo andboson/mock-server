@@ -41,18 +41,25 @@ func (h *Server) GetHistoryHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // parseHistoryParams reads the optional limit and since query params.
+// Present-but-empty or repeated params are rejected.
 func parseHistoryParams(q url.Values) (limit int, since time.Time, err error) {
-	if v := q.Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
+	if vs := q["limit"]; len(vs) > 0 {
+		if len(vs) > 1 {
+			return 0, time.Time{}, fmt.Errorf("duplicate limit parameter")
+		}
+		n, err := strconv.Atoi(vs[0])
 		if err != nil || n < 1 {
-			return 0, time.Time{}, fmt.Errorf("invalid limit %q: expected a positive integer", v)
+			return 0, time.Time{}, fmt.Errorf("invalid limit %q: expected a positive integer", vs[0])
 		}
 		limit = n
 	}
-	if v := q.Get("since"); v != "" {
-		t, err := time.Parse(time.RFC3339, v)
+	if vs := q["since"]; len(vs) > 0 {
+		if len(vs) > 1 {
+			return 0, time.Time{}, fmt.Errorf("duplicate since parameter")
+		}
+		t, err := time.Parse(time.RFC3339, vs[0])
 		if err != nil {
-			return 0, time.Time{}, fmt.Errorf("invalid since %q: expected RFC3339 like %s", v, "2006-01-02T15:04:05Z07:00")
+			return 0, time.Time{}, fmt.Errorf("invalid since %q: expected RFC3339 like %s", vs[0], time.RFC3339)
 		}
 		since = t
 	}
