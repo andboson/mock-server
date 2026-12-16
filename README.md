@@ -47,6 +47,10 @@ Each expectation is an object with the following fields:
 - `headers`: Map of HTTP headers to include in the response.
   - If the `headers` map is empty or omitted entirely, the server automatically uses the request's `Accept` header as the `Content-Type` in the response.
 - `delay_ms`: Optional delay in milliseconds before the response is written, to simulate a slow upstream. Range 0–60000; values outside it are rejected (`400` via the API, load error from a file). The request is recorded in the history before the delay starts.
+- `error_rate`: Optional integer 0–100 (percent). When > 0, each matching request independently answers with `status` at that probability; every other request gets the normal mock response (200). Requires a non-2xx `status`; `error_rate` > 0 with a 2xx (or default) status is rejected, as are values outside 0–100.
+- `seed`: Optional integer. Seeds the error/non-error sequence of that expectation, so the same sequence repeats across server restarts; when unset, the decisions are random.
+- `retry_after`: Optional non-negative integer of seconds, sent as the `Retry-After` header on `503` responses (`0` omits the header). `0` is a no-op on any status; any value above `0` requires `status: 503`, and negative values are rejected.
+- `stream_chunks`: Optional integer 0–1000. `0` (the default) writes the mock body in a single write; values 1–1000 write it in N roughly equal chunks with a flush between them, for SSE and chunked-transfer handling; negative values or values above 1000 are rejected. Injected `error_rate` responses are always written normally, never streamed.
 - `mock`: The response body string. Can start with `@` to load from a file (e.g. `@/path/to/response.json`). File references (`@...`) are only honored in the startup config; the REST API rejects them, except when re-saving an unchanged file-backed expectation.
 
 #### Match precedence
@@ -252,7 +256,7 @@ The server provides a REST API to manage expectations dynamically.
 - `POST /api/expectation`: Add a new expectation.
 - `GET /api/expectation/{id}`: Check if an expectation was matched. Returns `{"matched": boolean, "matched_count": integer}` indicating whether the expectation was ever matched and how many times. With `?wait=<duration>` (and optionally `?count=<n>`, default 1) it blocks until the expectation matched `count` times in total - see [Waiting for asynchronous calls](#waiting-for-asynchronous-calls).
 - `PUT /api/expectation/{id}`: Replace an existing expectation in full: the body replaces the whole expectation, so fields it omits are reset to their zero values; the ID and match count are preserved.
-- `PATCH /api/expectation/{id}`: Merge the fields supplied in the body into an existing expectation; fields the body omits keep their stored values. The ID and match count are preserved. A field can be changed but not removed: `null` counts as omitted, so to drop `times`, `request` or `request_json` use `PUT`.
+- `PATCH /api/expectation/{id}`: Merge the fields supplied in the body into an existing expectation; fields the body omits keep their stored values. The ID and match count are preserved. A field can be changed but not removed: `null` counts as omitted, so to drop `times`, `seed`, `request` or `request_json` use `PUT`.
 - `DELETE /api/expectation/{id}`: Remove an expectation.
 - `GET /api/expectations`: Get all registered expectations (includes `matched_count` for each).
 - `DELETE /api/expectations`: Remove all expectations.

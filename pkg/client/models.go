@@ -19,6 +19,10 @@ type Expectation struct {
 	Headers        map[string]string `json:"headers"`
 	MockResponse   string            `json:"mock"` // Response body or @filename
 	DelayMS        int               `json:"delay_ms,omitempty"`
+	ErrorRate      int               `json:"error_rate,omitempty"`    // percent of matching requests answering with status; requires a non-2xx status
+	Seed           *int              `json:"seed,omitempty"`          // seeds the error sequence, reproducible across restarts; nil means random
+	RetryAfter     int               `json:"retry_after,omitempty"`   // seconds sent as Retry-After on 503; requires status 503
+	StreamChunks   int               `json:"stream_chunks,omitempty"` // 0 (default) writes the body in a single write; 1..1000 writes it in this many chunks with a flush between
 }
 
 // ExpectationCreate represents the payload to create a new expectation.
@@ -32,8 +36,12 @@ type ExpectationCreate struct {
 	RequestHeaders map[string]string `json:"request_headers,omitempty"` // Header name → rule: exact value, "*" present, "re:<regex>", "" not required
 	StatusCode     int               `json:"status,omitempty"`
 	Headers        map[string]string `json:"headers,omitempty"`
-	MockResponse   string            `json:"mock,omitempty"`     // Response body or @filename
-	DelayMS        int               `json:"delay_ms,omitempty"` // 0..60000
+	MockResponse   string            `json:"mock,omitempty"`          // Response body or @filename
+	DelayMS        int               `json:"delay_ms,omitempty"`      // 0..60000
+	ErrorRate      int               `json:"error_rate,omitempty"`    // 0..100; requires a non-2xx status
+	Seed           *int              `json:"seed,omitempty"`          // nil means random
+	RetryAfter     int               `json:"retry_after,omitempty"`   // seconds; requires status 503
+	StreamChunks   int               `json:"stream_chunks,omitempty"` // 0 (default) off; 1..1000 chunks
 }
 
 // ExpectationID response when an expectation is created.
@@ -55,6 +63,10 @@ type ExpectationPatch struct {
 	Headers        *map[string]string `json:"headers,omitempty"`
 	MockResponse   *string            `json:"mock,omitempty"`
 	DelayMS        *int               `json:"delay_ms,omitempty"`
+	ErrorRate      *int               `json:"error_rate,omitempty"`
+	Seed           *int               `json:"seed,omitempty"`
+	RetryAfter     *int               `json:"retry_after,omitempty"`
+	StreamChunks   *int               `json:"stream_chunks,omitempty"`
 }
 
 // MatchStatus represents the status of an expectation Match.

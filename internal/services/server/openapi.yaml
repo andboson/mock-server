@@ -108,7 +108,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ExpectationId'
         '400':
-          description: Invalid JSON, unknown field, invalid regex, `times` below 1, out-of-range `delay_ms` or file-based mock response
+          description: Invalid JSON, unknown field, invalid regex, `times` below 1, out-of-range `delay_ms` or invalid fault-injection fields or file-based mock response
         '500':
           description: Internal server error
     patch:
@@ -136,7 +136,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ExpectationId'
         '400':
-          description: Invalid JSON, unknown field, invalid regex, `times` below 1, out-of-range `delay_ms`, file-based mock response, or a merge producing an invalid expectation
+          description: Invalid JSON, unknown field, invalid regex, `times` below 1, out-of-range `delay_ms` or invalid fault-injection fields, file-based mock response, or a merge producing an invalid expectation
         '404':
           description: Expectation not found
         '500':
@@ -193,7 +193,7 @@ paths:
                   type: string
                   format: uuid
         '400':
-          description: Not a JSON array (including `null`), trailing data, unknown field, invalid regex, out-of-range `delay_ms`, `times` below 1 or file-based mock response
+          description: Not a JSON array (including `null`), trailing data, unknown field, invalid regex, out-of-range `delay_ms` or invalid fault-injection fields, `times` below 1 or file-based mock response
         '413':
           description: Request body too large
     delete:
@@ -290,6 +290,23 @@ components:
           minimum: 0
           maximum: 60000
           description: Milliseconds to wait before responding; values outside 0-60000 are rejected with 400
+        error_rate:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Percent of matching requests answering with `status` instead of the normal response; requires a non-2xx `status`, otherwise rejected with 400
+        seed:
+          type: integer
+          description: Seeds the per-expectation error sequence, reproducible across server restarts; absent means random
+        retry_after:
+          type: integer
+          minimum: 0
+          description: Seconds sent as the `Retry-After` header on 503 responses; 0 omits the header and is a no-op on any status; values above 0 require `status` 503, otherwise rejected with 400
+        stream_chunks:
+          type: integer
+          minimum: 0
+          maximum: 1000
+          description: Body written in this many roughly equal chunks with a flush between them; 0 (absent) means a single write
         mock:
           type: string
     ExpectationCreate:
@@ -334,6 +351,23 @@ components:
           minimum: 0
           maximum: 60000
           description: Milliseconds to wait before responding; values outside 0-60000 are rejected with 400
+        error_rate:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Percent of matching requests answering with `status` instead of the normal response; requires a non-2xx `status`, otherwise rejected with 400
+        seed:
+          type: integer
+          description: Seeds the per-expectation error sequence, reproducible across server restarts; absent means random
+        retry_after:
+          type: integer
+          minimum: 0
+          description: Seconds sent as the `Retry-After` header on 503 responses; 0 omits the header and is a no-op on any status; values above 0 require `status` 503, otherwise rejected with 400
+        stream_chunks:
+          type: integer
+          minimum: 0
+          maximum: 1000
+          description: Body written in this many roughly equal chunks with a flush between them; 0 (absent) means a single write
         mock:
           type: string
           description: Response body or @filename
@@ -381,6 +415,23 @@ components:
           minimum: 0
           maximum: 60000
           description: Milliseconds to wait before responding; values outside 0-60000 are rejected with 400
+        error_rate:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Percent of matching requests answering with `status` instead of the normal response; requires a non-2xx `status`, otherwise rejected with 400
+        seed:
+          type: integer
+          description: Seeds the per-expectation error sequence, reproducible across server restarts; absent means random
+        retry_after:
+          type: integer
+          minimum: 0
+          description: Seconds sent as the `Retry-After` header on 503 responses; 0 omits the header and is a no-op on any status; values above 0 require `status` 503, otherwise rejected with 400
+        stream_chunks:
+          type: integer
+          minimum: 0
+          maximum: 1000
+          description: Body written in this many roughly equal chunks with a flush between them; 0 (absent) means a single write
         mock:
           type: string
           description: Response body or @filename

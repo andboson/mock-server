@@ -24,6 +24,11 @@ func Test_Client_CreateExpectation_Success(t *testing.T) {
 		err := json.NewDecoder(r.Body).Decode(&req)
 		require.NoError(t, err)
 		assert.Equal(t, "GET", req.Method)
+		assert.Equal(t, 50, req.ErrorRate)
+		assert.NotNil(t, req.Seed)
+		assert.Equal(t, 42, *req.Seed)
+		assert.Equal(t, 15, req.RetryAfter)
+		assert.Equal(t, 3, req.StreamChunks)
 
 		w.WriteHeader(http.StatusCreated)
 		err = json.NewEncoder(w).Encode(ExpectationID{ID: expectedID})
@@ -33,8 +38,13 @@ func Test_Client_CreateExpectation_Success(t *testing.T) {
 
 	client := New(server.URL, nil)
 	resp, err := client.CreateExpectation(context.Background(), ExpectationCreate{
-		Method: "GET",
-		Path:   "/test",
+		Method:       "GET",
+		Path:         "/test",
+		StatusCode:   503,
+		ErrorRate:    50,
+		Seed:         new(42),
+		RetryAfter:   15,
+		StreamChunks: 3,
 	})
 
 	require.NoError(t, err)
@@ -104,6 +114,14 @@ func Test_Client_PatchExpectation_Success(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotNil(t, req.DelayMS)
 		assert.Equal(t, 500, *req.DelayMS)
+		assert.NotNil(t, req.ErrorRate)
+		assert.Equal(t, 50, *req.ErrorRate)
+		assert.NotNil(t, req.Seed)
+		assert.Equal(t, 7, *req.Seed)
+		assert.NotNil(t, req.RetryAfter)
+		assert.Equal(t, 30, *req.RetryAfter)
+		assert.NotNil(t, req.StreamChunks)
+		assert.Equal(t, 3, *req.StreamChunks)
 		assert.Nil(t, req.MockResponse) // fields left out are not sent
 		assert.NotNil(t, req.Headers)   // an empty map is sent, so stored header rules can be cleared
 		assert.Empty(t, *req.Headers)
@@ -116,8 +134,12 @@ func Test_Client_PatchExpectation_Success(t *testing.T) {
 
 	client := New(server.URL, nil)
 	resp, err := client.PatchExpectation(t.Context(), expectedID, ExpectationPatch{
-		DelayMS: new(500),
-		Headers: &map[string]string{},
+		DelayMS:      new(500),
+		ErrorRate:    new(50),
+		Seed:         new(7),
+		RetryAfter:   new(30),
+		StreamChunks: new(3),
+		Headers:      &map[string]string{},
 	})
 
 	require.NoError(t, err)
