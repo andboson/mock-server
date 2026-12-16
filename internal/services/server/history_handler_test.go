@@ -104,6 +104,29 @@ func TestServer_HistoryWait_Arrival(t *testing.T) {
 	require.Empty(t, r.header.Get("X-Mock-Server"))
 }
 
+func TestServer_HistoryWait_UnmatchedArrival(t *testing.T) {
+	srv, store := newTestServer(t)
+	base := newWaitServer(t, srv)
+
+	ch, cancel := startHistoryWaiter(t, base, "wait=30s")
+	t.Cleanup(cancel)
+	require.Eventually(t, func() bool { return store.Waiting() == 1 }, 10*time.Second, 5*time.Millisecond)
+
+	// No expectation matches: only AddHistory's signal can wake the wait —
+	// the never-pre-registered webhook case from #52.
+	resp, err := http.Post(base+"/unregistered", "text/plain", strings.NewReader(`{}`))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusNotFound, resp.StatusCode)
+	_ = resp.Body.Close()
+
+	r := awaitHistoryWaiter(t, ch, 10*time.Second)
+	require.NoError(t, r.err)
+	require.Equal(t, http.StatusOK, r.status)
+	require.Len(t, r.entries, 1)
+	require.Equal(t, "/unregistered", r.entries[0].Path)
+	require.Empty(t, r.header.Get("X-Mock-Server"))
+}
+
 func TestServer_HistoryWait_TimeoutConfirmsAbsence(t *testing.T) {
 	srv, store := newTestServer(t)
 	base := newWaitServer(t, srv)
