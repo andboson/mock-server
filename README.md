@@ -257,7 +257,7 @@ The server provides a REST API to manage expectations dynamically.
 - `GET /api/expectations`: Get all registered expectations (includes `matched_count` for each).
 - `DELETE /api/expectations`: Remove all expectations.
 - `PUT /api/expectations`: Replace all expectations with the JSON array in the body (the format the dashboard exports). Each expectation gets a fresh ID and match count, and any `id` in the input is ignored; the new IDs are returned in input order. An empty array clears the set. Entries already in `GET /api/history` keep their old `expectation_id`, which no longer exists after a replace.
-- `GET /api/history`: Get received requests as JSON, oldest first. Each entry has `id` (a monotonic id assigned when the entry was recorded; it keeps counting across `DELETE /api/history`, so a caller can assert "nothing new since id N" without timestamp comparison), `method`, `path`, `query`, `headers`, `body`, `matched`, `expectation_id` and `expectation_name` (the expectation that answered it, if any), `response` and `curl`. Capped by `HISTORY_LIMIT`. Optional params: `limit=N` returns only the newest N entries (oldest first), `since=<RFC3339>` only entries recorded strictly after that instant; with both, `since` filters first, then `limit` takes the newest N. Unknown query parameters, a non-positive `limit` or a malformed `since` are rejected with `400`.
+- `GET /api/history`: Get received requests as JSON, oldest first. Each entry has `id` (a monotonic id assigned when the entry was recorded; it keeps counting across `DELETE /api/history`, so a caller can assert "nothing new since id N" without timestamp comparison), `method`, `path`, `query`, `headers`, `body`, `matched`, `expectation_id` and `expectation_name` (the expectation that answered it, if any), `response` and `curl`. Capped by `HISTORY_LIMIT`. Optional params: `limit=N` returns only the newest N entries (oldest first), `since=<RFC3339>` only entries recorded strictly after that instant; with both, `since` filters first, then `limit` takes the newest N. Unknown query parameters, a non-positive `limit`, a malformed `since` or a malformed `wait` are rejected with `400`. Optional `wait=<duration>` blocks until a request recorded strictly after `since` arrives (no `since`: after the wait itself was received) - see [Waiting for asynchronous calls](#waiting-for-asynchronous-calls).
 - `DELETE /api/history`: Clear the request history (the `id` counter keeps counting).
 - `GET /healthz`: Returns `200` whenever the server is serving - the health probe to point an orchestrator or an agent at.
 
@@ -272,6 +272,14 @@ Probe traffic is never recorded in the request history or the dashboard: `GET /h
 Webhooks, queues and background jobs call the upstream after the triggering action returns, so `GET /api/expectation/{id}?wait=10s&count=1` blocks until the expectation matched `count` times in total (default 1, counted since creation) instead of sleeping in a loop. `wait` is a Go duration like `10s` or `500ms`, at most 60s; a bare number is rejected (a unit is required). A wait is released when a matching request is received - before its `delay_ms` - and the history entry is already written when it returns. Removing, clearing or replacing the expectation ends the wait with `404`; updating it keeps waiting.
 
 If the wait ends without reaching `count` (deadline or server shutdown) the response is `200` with the usual body plus `"timed_out": true` and the header `X-Mock-Server: timed-out`. `matched` keeps meaning `matched_count > 0`, so check `timed_out`, not `matched`, to know whether the wait succeeded. At most 64 waits block at once; the next request that would block gets `503`. A shorter `http.Client.Timeout` (or the Go client's `timeout` argument) cuts the wait off earlier.
+
+`GET /api/history?since=<RFC3339>&wait=10s` waits for the other shape of asynchronous call: a request that arrived without - or against - any expectation, so there is no expectation ID to wait on. It blocks until a request recorded strictly after `since` is in the history (no `since`: strictly after the wait itself was received) and answers with the matching entries and no header. When the window elapses it answers `200` with the header `X-Mock-Server: timed-out` and the entries recorded so far - an empty array then **confirms the absence** of any request in the window, which is how "this call must not happen" becomes testable without a `sleep`. `wait` follows the same rules: a Go duration, at most 60s, malformed or non-positive values rejected with `400`, the same shared cap of 64 concurrent waiters (`503`), and a disconnect or server shutdown releases the wait.
+
+```bash
+# wait up to 10s for a webhook after triggering the flow; exit 1 if none comes
+curl -sf "http://localhost:8081/api/history?since=$(date -u +%Y-%m-%dT%H:%M:%SZ)&wait=10s" | jq -e 'length > 0' >/dev/null \
+  || { echo "webhook never arrived"; exit 1; }
+```
 
 ### OpenAPI Specification
 
@@ -410,5 +418,19 @@ if status.TimedOut {
 ```
 
 A timeout is not an error: check `status.TimedOut`, not `status.Matched`. A shorter `http.Client.Timeout` cuts the wait off earlier.
+
+To wait for a request instead of an expectation - or confirm none arrives - use `c.WaitForHistory(ctx, filter, timeout)`:
+
+```go
+res, err := c.WaitForHistory(ctx, client.HistoryFilter{Since: triggerTime}, 10*time.Second)
+if err != nil {
+	log.Fatalf("Failed to wait: %v", err)
+}
+if res.TimedOut {
+	log.Fatalf("No request in the window (got %d entries)", len(res.Entries))
+}
+```
+
+A timeout is not an error: check `res.TimedOut`. An empty `res.Entries` with `TimedOut` set is the confirmed absence of a request. A shorter `http.Client.Timeout` cuts the wait off earlier.
 
 

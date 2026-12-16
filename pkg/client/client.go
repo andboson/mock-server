@@ -141,6 +141,44 @@ func (c *Client) GetHistoryFiltered(ctx context.Context, f HistoryFilter) ([]His
 	return resp, nil
 }
 
+// WaitForHistory blocks until a request recorded strictly after f.Since is
+// received (zero Since: after the server received the wait), or timeout
+// elapses. A timeout is not an error: check the returned TimedOut, which
+// marks an empty Entries as the confirmed absence of a request. A shorter
+// http.Client.Timeout cuts the wait off earlier.
+func (c *Client) WaitForHistory(ctx context.Context, f HistoryFilter, timeout time.Duration) (*HistoryWait, error) {
+	if timeout <= 0 {
+		return nil, fmt.Errorf("timeout must be positive")
+	}
+	q := url.Values{}
+	q.Set("wait", timeout.String())
+	if f.Limit > 0 {
+		q.Set("limit", strconv.Itoa(f.Limit))
+	}
+	if !f.Since.IsZero() {
+		q.Set("since", f.Since.Format(time.RFC3339Nano))
+	}
+	req, err := c.newRequest(ctx, http.MethodGet, "/api/history?"+q.Encode(), nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to wait for history: %w", err)
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("failed to perform request: %w", err)
+	}
+	defer func() {
+		_ = resp.Body.Close()
+	}()
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("server returned error status: %d", resp.StatusCode)
+	}
+	var entries []HistoryEntry
+	if err := json.NewDecoder(resp.Body).Decode(&entries); err != nil {
+		return nil, fmt.Errorf("failed to decode response: %w", err)
+	}
+	return &HistoryWait{Entries: entries, TimedOut: resp.Header.Get("X-Mock-Server") == "timed-out"}, nil
+}
+
 // ClearHistory removes all recorded requests.
 func (c *Client) ClearHistory(ctx context.Context) error {
 	if err := c.do(ctx, http.MethodDelete, "/api/history", nil, nil); err != nil {

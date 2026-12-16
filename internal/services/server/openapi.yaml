@@ -205,6 +205,7 @@ paths:
   /api/history:
     get:
       summary: Get received requests, oldest first
+      description: "With `wait` it blocks until a request recorded strictly after `since` arrives (no `since`: after the wait was received), or answers 200 with the `X-Mock-Server: timed-out` header and the entries so far - an empty array then confirms no request arrived in the window."
       operationId: getHistory
       parameters:
         - name: limit
@@ -217,13 +218,20 @@ paths:
         - name: since
           in: query
           required: false
-          description: Only entries recorded strictly after this RFC3339 instant. With limit, since filters first, then limit takes the newest N.
+          description: Only entries recorded strictly after this RFC3339 instant. With limit, since filters first, then limit takes the newest N. With wait, it anchors the wait.
           schema:
             type: string
             format: date-time
+        - name: wait
+          in: query
+          required: false
+          description: Block until a request recorded strictly after `since` is in the history. A Go duration like `10s`; a bare number is not seconds. At most 60s; must be positive.
+          schema:
+            type: string
+            example: 10s
       responses:
         '200':
-          description: List of received requests
+          description: List of received requests; with `wait` that ended without a new entry, the `X-Mock-Server: timed-out` header is set
           content:
             application/json:
               schema:
@@ -231,7 +239,9 @@ paths:
                 items:
                   $ref: '#/components/schemas/HistoryEntry'
         '400':
-          description: Unknown query parameter, invalid limit or malformed since
+          description: Unknown query parameter, invalid limit, malformed since, or invalid wait
+        '503':
+          description: Too many waits already blocking (at most 64, shared with the expectation wait)
     delete:
       summary: Clear request history
       operationId: clearHistory

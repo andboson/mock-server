@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -10,25 +11,56 @@ import (
 	"time"
 
 	"github.com/andboson/mock-server/internal/models"
+	"github.com/andboson/mock-server/internal/services/expectations"
 )
 
 // GetHistoryHandler returns received requests as JSON, oldest first.
-// Optional query params: limit (newest N entries) and since (RFC3339, entries
-// recorded strictly after it). Unknown params are rejected with 400.
+// Optional query params: limit (newest N entries), since (RFC3339, entries
+// recorded strictly after it) and wait (a Go duration): with wait, the call
+// blocks until an entry strictly after since is recorded (since absent: after
+// the request was received), or answers 200 with the X-Mock-Server: timed-out
+// header and the entries so far - an empty array then confirms nothing
+// arrived. Unknown params are rejected with 400.
 func (h *Server) GetHistoryHandler(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	for name := range q {
-		if name != "limit" && name != "since" {
+		if name != "limit" && name != "since" && name != "wait" {
 			http.Error(w, fmt.Sprintf("unknown query parameter %q", name), http.StatusBadRequest)
 			return
 		}
 	}
-	limit, since, err := parseHistoryParams(q)
+	limit, since, wait, err := parseHistoryParams(q)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	items := h.store.GetHistoryFiltered(since, limit)
+
+	if wait > 0 {
+		anchor := since
+		if anchor.IsZero() {
+			// Without since, wait only for requests recorded from now on.
+			anchor = time.Now()
+		}
+		items, arrived, err := h.store.WaitForHistory(r.Context(), anchor, wait, h.shutdownCh)
+		switch {
+		case errors.Is(err, expectations.ErrTooManyWaiters):
+			http.Error(w, "too many waiters", http.StatusServiceUnavailable)
+			return
+		case err != nil:
+			http.Error(w, "Failed to wait for history", http.StatusInternalServerError)
+			return
+		case !arrived:
+			w.Header().Set("X-Mock-Server", "timed-out")
+		}
+		writeHistoryEntries(w, items)
+		return
+	}
+
+	writeHistoryEntries(w, h.store.GetHistoryFiltered(since, limit))
+}
+
+// writeHistoryEntries writes items as the bare JSON history array.
+func writeHistoryEntries(w http.ResponseWriter, items []models.HistoryItem) {
 	entries := make([]models.HistoryEntry, 0, len(items))
 	for i := range items {
 		entries = append(entries, items[i].Entry())
@@ -40,30 +72,45 @@ func (h *Server) GetHistoryHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// parseHistoryParams reads the optional limit and since query params.
+// parseHistoryParams reads the optional limit, since and wait query params.
 // Present-but-empty or repeated params are rejected.
-func parseHistoryParams(q url.Values) (limit int, since time.Time, err error) {
+func parseHistoryParams(q url.Values) (limit int, since time.Time, wait time.Duration, err error) {
 	if vs := q["limit"]; len(vs) > 0 {
 		if len(vs) > 1 {
-			return 0, time.Time{}, fmt.Errorf("duplicate limit parameter")
+			return 0, time.Time{}, 0, fmt.Errorf("duplicate limit parameter")
 		}
 		n, err := strconv.Atoi(vs[0])
 		if err != nil || n < 1 {
-			return 0, time.Time{}, fmt.Errorf("invalid limit %q: expected a positive integer", vs[0])
+			return 0, time.Time{}, 0, fmt.Errorf("invalid limit %q: expected a positive integer", vs[0])
 		}
 		limit = n
 	}
 	if vs := q["since"]; len(vs) > 0 {
 		if len(vs) > 1 {
-			return 0, time.Time{}, fmt.Errorf("duplicate since parameter")
+			return 0, time.Time{}, 0, fmt.Errorf("duplicate since parameter")
 		}
 		t, err := time.Parse(time.RFC3339, vs[0])
 		if err != nil {
-			return 0, time.Time{}, fmt.Errorf("invalid since %q: expected RFC3339 like %s", vs[0], time.RFC3339)
+			return 0, time.Time{}, 0, fmt.Errorf("invalid since %q: expected RFC3339 like %s", vs[0], time.RFC3339)
 		}
 		since = t
 	}
-	return limit, since, nil
+	if vs := q["wait"]; len(vs) > 0 {
+		if len(vs) > 1 {
+			return 0, time.Time{}, 0, fmt.Errorf("duplicate wait parameter")
+		}
+		d, err := time.ParseDuration(vs[0])
+		switch {
+		case err != nil:
+			return 0, time.Time{}, 0, fmt.Errorf("invalid wait %q: expected a duration like \"10s\"; a unit is required", vs[0])
+		case d <= 0:
+			return 0, time.Time{}, 0, fmt.Errorf("invalid wait %q: wait must be positive", vs[0])
+		case d > maxWait:
+			return 0, time.Time{}, 0, fmt.Errorf("invalid wait %q: wait must be at most %s", vs[0], maxWait)
+		}
+		wait = d
+	}
+	return limit, since, wait, nil
 }
 
 // ClearHistoryHandler removes all recorded requests.
