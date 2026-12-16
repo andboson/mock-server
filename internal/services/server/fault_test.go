@@ -182,7 +182,7 @@ func TestServer_StreamChunks_NotStreamedWhenInjected(t *testing.T) {
 
 	assert.Equal(t, 503, resp.StatusCode)
 	assert.Equal(t, "0123456789", string(body))
-	assert.Empty(t, resp.Header.Get("Transfer-Encoding"), "an injected error is written normally")
+	assert.Empty(t, resp.TransferEncoding, "an injected error is written normally, not chunked")
 }
 
 func TestServer_Fault_RangeValidation(t *testing.T) {
