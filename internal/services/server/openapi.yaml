@@ -301,7 +301,7 @@ components:
         retry_after:
           type: integer
           minimum: 0
-          description: Seconds sent as the `Retry-After` header on 503 responses; 0 omits the header; requires `status` 503, otherwise rejected with 400
+          description: Seconds sent as the `Retry-After` header on 503 responses; 0 omits the header and is a no-op on any status; values above 0 require `status` 503, otherwise rejected with 400
         stream_chunks:
           type: integer
           minimum: 0
@@ -362,7 +362,7 @@ components:
         retry_after:
           type: integer
           minimum: 0
-          description: Seconds sent as the `Retry-After` header on 503 responses; 0 omits the header; requires `status` 503, otherwise rejected with 400
+          description: Seconds sent as the `Retry-After` header on 503 responses; 0 omits the header and is a no-op on any status; values above 0 require `status` 503, otherwise rejected with 400
         stream_chunks:
           type: integer
           minimum: 0
@@ -426,7 +426,7 @@ components:
         retry_after:
           type: integer
           minimum: 0
-          description: Seconds sent as the `Retry-After` header on 503 responses; 0 omits the header; requires `status` 503, otherwise rejected with 400
+          description: Seconds sent as the `Retry-After` header on 503 responses; 0 omits the header and is a no-op on any status; values above 0 require `status` 503, otherwise rejected with 400
         stream_chunks:
           type: integer
           minimum: 0
