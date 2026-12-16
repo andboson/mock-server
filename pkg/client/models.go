@@ -74,6 +74,15 @@ type HistoryFilter struct {
 	Since time.Time
 }
 
+// HistoryWait is the result of WaitForHistory.
+type HistoryWait struct {
+	Entries []HistoryEntry
+	// TimedOut is set when the wait ended without an entry arriving. The
+	// Entries collected so far (possibly none) are then the confirmed-absence
+	// answer; check TimedOut, not len(Entries), to tell it from a success.
+	TimedOut bool
+}
+
 // HistoryEntry is a request received by the mock server.
 type HistoryEntry struct {
 	ID              int64               `json:"id"`

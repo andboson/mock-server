@@ -237,6 +237,49 @@ func Test_Client_GetHistoryFiltered(t *testing.T) {
 	assert.Equal(t, int64(7), h[0].ID)
 }
 
+func Test_Client_WaitForHistory_Arrival(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodGet, r.Method)
+		assert.Equal(t, "/api/history", r.URL.Path)
+		assert.Equal(t, "10s", r.URL.Query().Get("wait"))
+		assert.Equal(t, "2026-12-16T00:00:00Z", r.URL.Query().Get("since"))
+
+		w.Header().Set("Content-Type", "application/json")
+		require.NoError(t, json.NewEncoder(w).Encode([]HistoryEntry{{Method: "POST", Path: "/hook"}}))
+	}))
+	defer server.Close()
+
+	mark := time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)
+	res, err := New(server.URL, nil).WaitForHistory(t.Context(), HistoryFilter{Since: mark}, 10*time.Second)
+
+	require.NoError(t, err)
+	assert.False(t, res.TimedOut)
+	require.Len(t, res.Entries, 1)
+	assert.Equal(t, "/hook", res.Entries[0].Path)
+}
+
+func Test_Client_WaitForHistory_TimeoutIsNotAnError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Mock-Server", "timed-out")
+		w.Header().Set("Content-Type", "application/json")
+		require.NoError(t, json.NewEncoder(w).Encode([]HistoryEntry{}))
+	}))
+	defer server.Close()
+
+	res, err := New(server.URL, nil).WaitForHistory(t.Context(), HistoryFilter{}, 500*time.Millisecond)
+
+	require.NoError(t, err)
+	assert.True(t, res.TimedOut)
+	assert.Empty(t, res.Entries, "the empty entries confirm the absence")
+}
+
+func Test_Client_WaitForHistory_InvalidArgs(t *testing.T) {
+	c := New("http://127.0.0.1:1", nil) // nothing listens; the args are rejected before any request
+
+	_, err := c.WaitForHistory(t.Context(), HistoryFilter{}, 0)
+	require.Error(t, err)
+}
+
 func Test_Client_NameFieldsDecoded(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
