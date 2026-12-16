@@ -749,6 +749,22 @@ func TestExpectation_CreateID(t *testing.T) {
 	require.NotEqual(t, firstID, e.ID)
 }
 
+func TestExpectation_InjectedError_SeededComparisonIsStrict(t *testing.T) {
+	seed := 1
+	e := &Expectation{StatusCode: 503, ErrorRate: 1, Seed: &seed}
+	e.RefreshFault()
+
+	// The PCG stream for seed 1 draws exactly one value below the rate
+	// (index 14) and exactly one value equal to it (index 66). The
+	// comparison must be strict <: under <= the draw at index 66 would
+	// inject too, shifting the sequence by +1pp for every seeded rate.
+	want := make([]bool, 100)
+	want[14] = true
+	for i := range want {
+		require.Equal(t, want[i], e.InjectedError(), "injected error at draw %d", i)
+	}
+}
+
 func TestExpectation_IncrementMatchedCount(t *testing.T) {
 	e := &Expectation{}
 	require.Equal(t, 0, e.MatchedCount)
