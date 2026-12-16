@@ -9,6 +9,12 @@ info:
     `X-Mock-Server: unmatched` and a plain-text body naming the method and path, followed by up to 5
     near misses (expectations whose method and path match but whose body or headers do not) listed by `id`, with the expectation's `name` when it has one.
     The expectation's regex is never shown.
+
+    Every `/api/*` response carries CORS headers: `Access-Control-Allow-Origin`
+    (default `*`, set verbatim from the `CORS_ALLOW_ORIGIN` environment variable when
+    non-empty), `Access-Control-Allow-Methods` (`GET, POST, PUT, PATCH, DELETE, OPTIONS`)
+    and `Access-Control-Allow-Headers` (`Content-Type`). An `OPTIONS` preflight to an
+    `/api/*` path answers `204` with those headers and is not recorded in the history.
 paths:
   /api/expectation:
     post:

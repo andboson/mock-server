@@ -43,6 +43,7 @@ func main() {
 
 	srv := server.NewServer(os.Getenv(server.ServerAddrHTTP), tpls, store)
 	srv.SetProxyTarget(c.ProxyTarget())
+	srv.SetCORSAllowOrigin(c.CORSAllowOrigin())
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

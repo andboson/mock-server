@@ -15,11 +15,13 @@ const (
 	expectationsConfig = "EXPECTATIONS_CONFIG_JSON"
 	expectationsFile   = "EXPECTATIONS_FILE"
 	proxyTargetEnv     = "PROXY_TARGET"
+	corsAllowOriginEnv = "CORS_ALLOW_ORIGIN"
 )
 
 type Config struct {
 	expectations []models.Expectation
 	proxyTarget  string
+	corsOrigin   string
 }
 
 func NewConfig() (*Config, error) {
@@ -42,8 +44,15 @@ func NewConfig() (*Config, error) {
 	}
 
 	c.proxyTarget = os.Getenv(proxyTargetEnv)
+	c.corsOrigin = os.Getenv(corsAllowOriginEnv)
 
 	return c, nil
+}
+
+// CORSAllowOrigin returns the CORS_ALLOW_ORIGIN value verbatim; empty means the
+// server default ("*") applies.
+func (c *Config) CORSAllowOrigin() string {
+	return c.corsOrigin
 }
 
 // ProxyTarget returns the PROXY_TARGET value; empty means record/proxy mode

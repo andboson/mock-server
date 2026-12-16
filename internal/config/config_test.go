@@ -232,3 +232,15 @@ func TestNewConfig_ProxyTarget(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "https://api.example.com", c.ProxyTarget())
 }
+
+func TestNewConfig_CORSAllowOrigin(t *testing.T) {
+	t.Setenv("CORS_ALLOW_ORIGIN", "")
+	c, err := NewConfig()
+	require.NoError(t, err)
+	require.Empty(t, c.CORSAllowOrigin(), "unset CORS_ALLOW_ORIGIN means the server default applies")
+
+	t.Setenv("CORS_ALLOW_ORIGIN", "https://dash.example")
+	c, err = NewConfig()
+	require.NoError(t, err)
+	require.Equal(t, "https://dash.example", c.CORSAllowOrigin())
+}
