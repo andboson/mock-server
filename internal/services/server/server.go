@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,6 +31,8 @@ type Server struct {
 
 	proxy *proxyConfig // record/proxy mode; nil when PROXY_TARGET is unset
 
+	corsOrigin string // Access-Control-Allow-Origin value for /api/*; empty means "*"
+
 	shutdownCh   chan struct{} // closed by Stop to release pending waits
 	shutdownOnce sync.Once
 
@@ -50,11 +53,11 @@ func NewServer(addr string, tpls *templates.Templates, store *expectations.Store
 		address:    addr,
 		store:      store,
 		server: &http.Server{
-			Handler:           mux,
 			ReadHeaderTimeout: 10 * time.Second,
 			IdleTimeout:       120 * time.Second,
 		},
 	}
+	s.server.Handler = s.withCORS(mux)
 
 	mux.HandleFunc("POST /api/expectation", s.AddExpectationHandler)
 	mux.HandleFunc("GET /api/expectation/{id}", s.CheckExpectationHandler)
@@ -96,6 +99,40 @@ func (s *Server) Start() error {
 func (s *Server) Stop(ctx context.Context) error {
 	s.shutdownOnce.Do(func() { close(s.shutdownCh) }) // release pending waits so they can answer; Shutdown then drains them
 	return s.server.Shutdown(ctx)
+}
+
+// SetCORSAllowOrigin sets the Access-Control-Allow-Origin header value on /api/*
+// responses; the empty default means "*".
+func (s *Server) SetCORSAllowOrigin(origin string) {
+	s.corsOrigin = origin
+}
+
+// withCORS adds CORS headers to /api/* responses and answers OPTIONS preflights
+// with 204 before they reach the router, so they are never recorded. Mock routes
+// are untouched.
+func (s *Server) withCORS(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/api/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		origin := s.corsOrigin
+		if origin == "" {
+			origin = "*"
+		}
+		h := w.Header()
+		h.Set("Access-Control-Allow-Origin", origin)
+		h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+		h.Set("Access-Control-Allow-Headers", "Content-Type")
+
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
 }
 
 // OpenAPISpecHandler serves the embedded OpenAPI 3.0 specification
