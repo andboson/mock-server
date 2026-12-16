@@ -14,10 +14,12 @@ import (
 const (
 	expectationsConfig = "EXPECTATIONS_CONFIG_JSON"
 	expectationsFile   = "EXPECTATIONS_FILE"
+	proxyTargetEnv     = "PROXY_TARGET"
 )
 
 type Config struct {
 	expectations []models.Expectation
+	proxyTarget  string
 }
 
 func NewConfig() (*Config, error) {
@@ -39,7 +41,15 @@ func NewConfig() (*Config, error) {
 		}
 	}
 
+	c.proxyTarget = os.Getenv(proxyTargetEnv)
+
 	return c, nil
+}
+
+// ProxyTarget returns the PROXY_TARGET value; empty means record/proxy mode
+// is off.
+func (c *Config) ProxyTarget() string {
+	return c.proxyTarget
 }
 
 func (c *Config) Expectations() []models.Expectation {

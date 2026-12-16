@@ -28,6 +28,8 @@ type Server struct {
 	server  *http.Server
 	store   *expectations.Store
 
+	proxy *proxyConfig // record/proxy mode; nil when PROXY_TARGET is unset
+
 	shutdownCh   chan struct{} // closed by Stop to release pending waits
 	shutdownOnce sync.Once
 

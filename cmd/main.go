@@ -42,6 +42,7 @@ func main() {
 	}
 
 	srv := server.NewServer(os.Getenv(server.ServerAddrHTTP), tpls, store)
+	srv.SetProxyTarget(c.ProxyTarget())
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

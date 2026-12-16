@@ -28,6 +28,7 @@ The server is configured using Environment Variables:
 | `EXPECTATIONS_FILE` | Path to a JSON or YAML file containing expectations. | - |
 | `EXPECTATIONS_CONFIG_JSON` | JSON string containing expectations (useful for single-line config). | - |
 | `HISTORY_LIMIT` | Maximum number of requests kept in the history (oldest dropped first). `0` means unlimited. | `1000` |
+| `PROXY_TARGET` | Base URL of a real upstream (e.g., `https://api.example.com`). When set, unmatched requests are forwarded to it and the response is recorded as a new expectation. Off when unset. See [Record/Proxy mode](#recordproxy-mode). | - |
 
 Request bodies over 10 MiB are rejected with `413`.
 
@@ -55,6 +56,14 @@ When several expectations match a request, the **newest** one wins. Expectations
 #### Unmatched requests
 
 A request no expectation matches gets `404` with the header `X-Mock-Server: unmatched` and a plain-text body, e.g. `mock-server: no expectation matched POST /v1/charges`. If some expectations match the method and path but not the body or headers, up to 5 of them (newest first) are listed by `id`, with their `name` when they have one (their regex is not shown). The request is still recorded in the history.
+
+#### Record/Proxy mode
+
+> **Warning:** this mode is off by default and forwards **real traffic** to the upstream you name. Only point `PROXY_TARGET` at an environment you are allowed to hit.
+
+With `PROXY_TARGET` set, a request that no expectation matches is forwarded to that single upstream (method, path, query, headers, body) and the response is returned to the client as-is (redirects are not followed). The recorded response is saved as a new expectation matching method, path and body (`request_json` for JSON bodies, exact match otherwise), so replaying the same request receives the recorded response instead of hitting the upstream again. Response bodies over 10 MiB are streamed to the client but not saved. `/api/` management paths are never proxied; if the upstream is unreachable, the client gets `502` and nothing is saved.
+
+Redaction applies **only to saved expectations**: `Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization` and `X-Api-Key` response headers are stored as `[REDACTED]`, and hop-by-hop headers plus `Content-Length` are dropped. The live response is returned unmodified, and request bodies (which may carry secrets) are stored in full.
 
 #### Example `expectations.yaml`
 
