@@ -9,6 +9,7 @@ import (
 	"net/textproto"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/andboson/mock-server/internal/models"
 )
@@ -23,8 +24,10 @@ var redactedHeaders = map[string]struct{}{
 	"X-Api-Key":           {},
 }
 
-// hopByHopHeaders are never stored in saved expectations.
-var hopByHopHeaders = map[string]struct{}{
+// unsavedHeaders are dropped when recording a saved expectation: the
+// hop-by-hop headers plus Content-Length, which the mock server must not
+// replay and lets net/http recompute from the written body.
+var unsavedHeaders = map[string]struct{}{
 	"Connection":          {},
 	"Keep-Alive":          {},
 	"Proxy-Authenticate":  {},
@@ -60,6 +63,11 @@ func (s *Server) SetProxyTarget(target string) {
 	s.proxy = &proxyConfig{
 		base: u,
 		client: &http.Client{
+			// The timeout covers the whole exchange including reading the
+			// body; 60s is generous for legitimate large/streamed responses
+			// while bounding a stalled upstream. A caller that disconnects
+			// cancels the request via r.Context() sooner anyway.
+			Timeout: 60 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
 			},
@@ -169,7 +177,7 @@ func savedHeaders(h http.Header) map[string]string {
 			out[name] = "[REDACTED]"
 			continue
 		}
-		if _, skip := hopByHopHeaders[canonical]; skip {
+		if _, skip := unsavedHeaders[canonical]; skip {
 			continue
 		}
 		out[name] = strings.Join(values, ", ")
