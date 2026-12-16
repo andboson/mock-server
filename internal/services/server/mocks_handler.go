@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -123,6 +124,18 @@ func (h *Server) ServeMocks(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	statusCode := exp.StatusCode
+	if statusCode == 0 {
+		statusCode = http.StatusOK
+	}
+
+	injected := exp.InjectedError()
+	if !injected && exp.ErrorRate > 0 {
+		// The expectation's status is the injected error; the normal answer
+		// keeps the default 200.
+		statusCode = http.StatusOK
+	}
+
 	// Write response headers
 	for k, v := range exp.ResponseHeaders {
 		w.Header().Set(k, v)
@@ -134,14 +147,37 @@ func (h *Server) ServeMocks(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", accept)
 	}
 
-	// Write status code
-	statusCode := exp.StatusCode
-	if statusCode == 0 {
-		statusCode = http.StatusOK
+	if statusCode == http.StatusServiceUnavailable && exp.RetryAfter > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(exp.RetryAfter))
 	}
+
 	w.WriteHeader(statusCode)
 
+	// Fault injection: an injected error answers with the expectation's
+	// status, written normally and never streamed.
+	if injected {
+		if _, err := w.Write([]byte(exp.MockResponse)); err != nil {
+			log.Printf("Failed to write response: %v", err)
+		}
+		return
+	}
+
 	// Write response body
+	if exp.StreamChunks > 1 {
+		size := (len(exp.MockResponse) + exp.StreamChunks - 1) / exp.StreamChunks
+		flusher, _ := w.(http.Flusher)
+		for i := 0; i < len(exp.MockResponse); i += size {
+			end := min(i+size, len(exp.MockResponse))
+			if _, err := w.Write([]byte(exp.MockResponse[i:end])); err != nil {
+				log.Printf("Failed to write response: %v", err)
+				return
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+		return
+	}
 	if _, err := w.Write([]byte(exp.MockResponse)); err != nil {
 		log.Printf("Failed to write response: %v", err)
 	}

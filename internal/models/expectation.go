@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/google/uuid"
 )
@@ -36,12 +38,55 @@ type Expectation struct {
 	MockResponse    string            `json:"mock" yaml:"mock"`
 	DelayMS         int               `json:"delay_ms,omitempty" yaml:"delay_ms,omitempty"` // wait before responding, 0..MaxDelayMS
 
+	// Fault injection; every field is optional, zero (or unset) means off
+	ErrorRate    int  `json:"error_rate,omitempty" yaml:"error_rate,omitempty"`       // percent of matching requests answering with status instead of the normal response; requires a non-2xx status
+	Seed         *int `json:"seed,omitempty" yaml:"seed,omitempty"`                   // seeds the per-expectation error sequence, reproducible across restarts; unset means random
+	RetryAfter   int  `json:"retry_after,omitempty" yaml:"retry_after,omitempty"`     // seconds sent as Retry-After on 503 responses; requires status 503
+	StreamChunks int  `json:"stream_chunks,omitempty" yaml:"stream_chunks,omitempty"` // body written in this many roughly equal chunks with a flush between, 1..1000
+
 	FileSourceOriginal string `json:"-" yaml:"-"` // internal use: original file source if loaded from file
 
 	// Compiled regex patterns for matching
 	pathRegex    *regexp.Regexp
 	requestRegex *regexp.Regexp
 	headerRules  []headerRule
+
+	// Per-expectation error-sequence state; nil when error_rate is off
+	fault *faultState
+}
+
+// RefreshFault rebuilds the error-sequence state from the current fields.
+// The store calls it after validating or merging an expectation, so a seeded
+// error_rate gets a fresh RNG whose sequence is identical across restarts.
+func (e *Expectation) RefreshFault() {
+	if e.ErrorRate > 0 && e.Seed != nil {
+		seed := uint64(*e.Seed)
+		e.fault = &faultState{rng: rand.New(rand.NewPCG(seed, seed))}
+	} else {
+		e.fault = nil
+	}
+}
+
+// faultState holds the seeded RNG behind error_rate, guarded for concurrent
+// requests. A fresh state per expectation keeps the sequence independent of
+// the other expectations and reproducible across restarts when seeded.
+type faultState struct {
+	mu  sync.Mutex
+	rng *rand.Rand
+}
+
+// InjectedError reports whether this request should answer with the
+// expectation's status instead of the normal response (error_rate only).
+func (e *Expectation) InjectedError() bool {
+	if e.ErrorRate <= 0 {
+		return false
+	}
+	if e.fault != nil {
+		e.fault.mu.Lock()
+		defer e.fault.mu.Unlock()
+		return e.fault.rng.IntN(100) < e.ErrorRate
+	}
+	return rand.IntN(100) < e.ErrorRate
 }
 
 // ExpectationPatch carries the fields supplied to PATCH /api/expectation/{id}.
@@ -59,6 +104,10 @@ type ExpectationPatch struct {
 	Headers        *map[string]string `json:"headers,omitempty"`
 	MockResponse   *string            `json:"mock,omitempty"`
 	DelayMS        *int               `json:"delay_ms,omitempty"`
+	ErrorRate      *int               `json:"error_rate,omitempty"`
+	Seed           *int               `json:"seed,omitempty"`
+	RetryAfter     *int               `json:"retry_after,omitempty"`
+	StreamChunks   *int               `json:"stream_chunks,omitempty"`
 }
 
 // ApplyTo merges the supplied fields of p into e and drops e's compiled
@@ -101,6 +150,18 @@ func (p *ExpectationPatch) ApplyTo(e *Expectation) {
 	}
 	if p.DelayMS != nil {
 		e.DelayMS = *p.DelayMS
+	}
+	if p.ErrorRate != nil {
+		e.ErrorRate = *p.ErrorRate
+	}
+	if p.Seed != nil {
+		e.Seed = p.Seed
+	}
+	if p.RetryAfter != nil {
+		e.RetryAfter = *p.RetryAfter
+	}
+	if p.StreamChunks != nil {
+		e.StreamChunks = *p.StreamChunks
 	}
 }
 

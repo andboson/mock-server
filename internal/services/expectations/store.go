@@ -62,6 +62,23 @@ func prepare(e *models.Expectation) error {
 		return fmt.Errorf("%w: times must be at least 1", ErrInvalidExpectation)
 	}
 
+	if e.ErrorRate < 0 || e.ErrorRate > 100 {
+		return fmt.Errorf("%w: error_rate must be between 0 and 100", ErrInvalidExpectation)
+	}
+	if e.ErrorRate > 0 && (e.StatusCode == 0 || (e.StatusCode >= 200 && e.StatusCode < 300)) {
+		return fmt.Errorf("%w: error_rate requires a non-2xx status", ErrInvalidExpectation)
+	}
+	if e.RetryAfter < 0 {
+		return fmt.Errorf("%w: retry_after must not be negative", ErrInvalidExpectation)
+	}
+	if e.RetryAfter > 0 && e.StatusCode != 503 {
+		return fmt.Errorf("%w: retry_after requires status 503", ErrInvalidExpectation)
+	}
+	if e.StreamChunks < 0 || e.StreamChunks > 1000 {
+		return fmt.Errorf("%w: stream_chunks must be between 0 and 1000", ErrInvalidExpectation)
+	}
+	e.RefreshFault()
+
 	if err := e.Compile(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidExpectation, err)
 	}
