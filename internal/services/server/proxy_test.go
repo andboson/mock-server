@@ -155,6 +155,13 @@ func TestSavedHeaders_RedactsAllNames(t *testing.T) {
 	require.NotContains(t, out, "Connection")
 	require.NotContains(t, out, "Content-Length")
 	require.Equal(t, "fine", out["X-Keep"])
+
+	// Non-canonical names (not http.Header keys) still redact and drop: the
+	// helper does not rely on http.Header canonicalization.
+	weird := savedHeaders(http.Header{"authorization": {"secret"}, "connection": {"keep-alive"}, "x-custom": {"fine"}})
+	require.Equal(t, "[REDACTED]", weird["authorization"])
+	require.NotContains(t, weird, "connection")
+	require.Equal(t, "fine", weird["x-custom"])
 }
 
 func TestServer_Proxy_ApiPathsNotProxied(t *testing.T) {
@@ -186,6 +193,25 @@ func TestServer_Proxy_UpstreamError(t *testing.T) {
 	history := store.GetHistory(false)
 	require.Len(t, history, 1)
 	require.False(t, history[0].MockMatched, "history entry stays unmatched")
+}
+
+func TestServer_Proxy_OverCapStreamedNotSaved(t *testing.T) {
+	payload := bytes.Repeat([]byte("x"), maxRequestBodyBytes+1)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(payload)
+	}))
+	defer upstream.Close()
+
+	srv, store := newProxyTestServer(t, upstream.URL)
+	w := do(srv, http.MethodGet, "/v1/charges", "")
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Len(t, w.Body.Bytes(), len(payload), "the full response streams beyond the cap")
+	require.Empty(t, store.DumpAvailableExpectations(), "responses beyond the cap are not saved")
+
+	history := store.GetHistory(false)
+	require.Len(t, history, 1)
+	require.False(t, history[0].MockMatched, "history stays unmatched")
 }
 
 func TestServer_Proxy_RedirectsNotFollowed(t *testing.T) {

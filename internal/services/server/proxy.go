@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/textproto"
 	"net/url"
 	"strings"
 
@@ -43,8 +44,13 @@ type proxyConfig struct {
 }
 
 // SetProxyTarget enables record/proxy mode with target as the only upstream.
-// An invalid target disables the mode.
+// An empty target is the documented off state (no mode, no log); an invalid
+// target disables the mode.
 func (s *Server) SetProxyTarget(target string) {
+	if target == "" {
+		return
+	}
+
 	u, err := url.Parse(target)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 		log.Printf("invalid PROXY_TARGET %q: record/proxy mode disabled", target)
@@ -99,7 +105,7 @@ func (s *Server) serveProxy(w http.ResponseWriter, r *http.Request, bodyBytes []
 
 	if len(data) > maxRequestBodyBytes {
 		// Streamed beyond the cap: returned as-is, not saved; history stays unmatched.
-		_, _ = w.Write(data[:maxRequestBodyBytes])
+		_, _ = w.Write(data)
 		_, _ = io.Copy(w, resp.Body)
 		if item != nil {
 			s.store.AddHistory(*item)
@@ -154,13 +160,16 @@ func (s *Server) proxyFailed(w http.ResponseWriter, item *models.HistoryItem) {
 func savedHeaders(h http.Header) map[string]string {
 	out := make(map[string]string, len(h))
 	for name, values := range h {
+		// Canonicalize so lookups stay case-insensitive even for names that
+		// are not already http.Header-canonical.
+		canonical := textproto.CanonicalMIMEHeaderKey(name)
 		// Redaction wins over the hop-by-hop drop: Proxy-Authorization is in
 		// both lists and the brief requires it stored as [REDACTED].
-		if _, redact := redactedHeaders[name]; redact {
+		if _, redact := redactedHeaders[canonical]; redact {
 			out[name] = "[REDACTED]"
 			continue
 		}
-		if _, skip := hopByHopHeaders[name]; skip {
+		if _, skip := hopByHopHeaders[canonical]; skip {
 			continue
 		}
 		out[name] = strings.Join(values, ", ")
