@@ -144,6 +144,31 @@ func TestServer_HistoryWait_SinceArrival(t *testing.T) {
 	require.Empty(t, r.header.Get("X-Mock-Server"))
 }
 
+func TestServer_HistoryWait_Limit(t *testing.T) {
+	srv, store := newTestServer(t)
+	base := newWaitServer(t, srv)
+	exp := models.Expectation{Method: strPtr("GET"), Path: strPtr("^/seq$"), MockResponse: "ok"}
+	require.NoError(t, store.AddExpectation(&exp))
+
+	require.Equal(t, http.StatusOK, do(srv, http.MethodGet, "/seq?n=0", "").Code)
+	mark := time.Now()
+	for i := range 3 {
+		require.Equal(t, http.StatusOK, do(srv, http.MethodGet, fmt.Sprintf("/seq?n=%d", i+1), "").Code)
+	}
+
+	// The entries already satisfy the wait, so the answer comes at once.
+	ch, cancel := startHistoryWaiter(t, base, "wait=30s&limit=2&since="+url.QueryEscape(mark.Format(time.RFC3339Nano)))
+	t.Cleanup(cancel)
+
+	r := awaitHistoryWaiter(t, ch, 10*time.Second)
+	require.NoError(t, r.err)
+	require.Equal(t, http.StatusOK, r.status)
+	require.Len(t, r.entries, 2, "limit takes the newest N of the waited entries")
+	require.Equal(t, "n=2", r.entries[0].Query)
+	require.Equal(t, "n=3", r.entries[1].Query)
+	require.Empty(t, r.header.Get("X-Mock-Server"))
+}
+
 func TestServer_HistoryWait_NoSinceAnchorsAtReceipt(t *testing.T) {
 	srv, store := newTestServer(t)
 	base := newWaitServer(t, srv)
