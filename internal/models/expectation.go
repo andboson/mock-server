@@ -57,11 +57,17 @@ type Expectation struct {
 
 // RefreshFault rebuilds the error-sequence state from the current fields.
 // The store calls it after validating or merging an expectation, so a seeded
-// error_rate gets a fresh RNG whose sequence is identical across restarts.
+// error_rate gets an RNG whose sequence is identical across restarts. When
+// the seed is unchanged the existing state is carried over untouched, so an
+// unrelated edit (e.g. a PATCH of only delay_ms or mock) does not restart a
+// seeded sequence mid-run.
 func (e *Expectation) RefreshFault() {
 	if e.ErrorRate > 0 && e.Seed != nil {
 		seed := uint64(*e.Seed)
-		e.fault = &faultState{rng: rand.New(rand.NewPCG(seed, seed))}
+		if e.fault != nil && e.fault.seed == seed {
+			return // seed unchanged: keep the running sequence
+		}
+		e.fault = &faultState{rng: rand.New(rand.NewPCG(seed, seed)), seed: seed}
 	} else {
 		e.fault = nil
 	}
@@ -69,10 +75,13 @@ func (e *Expectation) RefreshFault() {
 
 // faultState holds the seeded RNG behind error_rate, guarded for concurrent
 // requests. A fresh state per expectation keeps the sequence independent of
-// the other expectations and reproducible across restarts when seeded.
+// the other expectations and reproducible across restarts when seeded. seed
+// records the seed the RNG was built from, so RefreshFault can carry the
+// state over instead of restarting the sequence when the seed is unchanged.
 type faultState struct {
-	mu  sync.Mutex
-	rng *rand.Rand
+	mu   sync.Mutex
+	rng  *rand.Rand
+	seed uint64
 }
 
 // InjectedError reports whether this request should answer with the

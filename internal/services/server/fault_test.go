@@ -52,6 +52,34 @@ func TestServer_ErrorRate_SeededSequenceIsDeterministic(t *testing.T) {
 	}
 }
 
+func TestServer_ErrorRate_PatchKeepsSeededSequence(t *testing.T) {
+	seed := 42
+	mkExp := func() *models.Expectation {
+		return &models.Expectation{
+			Path: strPtr("/fault"), StatusCode: 503, MockResponse: "err",
+			ErrorRate: 50, Seed: &seed,
+		}
+	}
+
+	// Ground truth: one uninterrupted server draws the whole sequence.
+	ground := statuses(newFaultServer(t, mkExp()), 200)
+
+	// An unrelated PATCH must continue the seeded sequence, not restart it.
+	store := expectations.NewStore()
+	exp := mkExp()
+	require.NoError(t, store.AddExpectation(exp))
+	srv := &Server{store: store}
+
+	first := statuses(srv, 100)
+	resp := patchExpectation(srv, exp.ID.String(), `{"mock":"err2"}`)
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	second := statuses(srv, 100)
+
+	assert.Equal(t, ground, append(first, second...),
+		"an unrelated PATCH continues the seeded sequence instead of restarting it")
+}
+
 func TestServer_ErrorRate_UnseededIsRandom(t *testing.T) {
 	srv := newFaultServer(t, &models.Expectation{
 		Path: strPtr("/fault"), StatusCode: 503, MockResponse: "err", ErrorRate: 50,
