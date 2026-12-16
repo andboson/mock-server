@@ -546,7 +546,7 @@ func (s *Store) WaitForHistory(ctx context.Context, since time.Time, timeout tim
 	}
 }
 
-// Waiting returns how many waiters are currently blocked in Wait.
+// Waiting returns how many waiters are currently blocked in Wait or WaitForHistory (they share one cap).
 func (s *Store) Waiting() int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
