@@ -231,7 +231,7 @@ paths:
             example: 10s
       responses:
         '200':
-          description: List of received requests; with `wait` that ended without a new entry, the `X-Mock-Server: timed-out` header is set
+          description: "List of received requests; with `wait` that ended without a new entry, the `X-Mock-Server: timed-out` header is set"
           content:
             application/json:
               schema:
