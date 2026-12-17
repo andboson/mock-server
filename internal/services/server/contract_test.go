@@ -25,7 +25,7 @@ var nonAPIRoutes = map[string]bool{
 
 var httpVerbs = map[string]bool{
 	"get": true, "put": true, "post": true, "patch": true,
-	"delete": true, "head": true, "options": true,
+	"delete": true, "head": true, "options": true, "trace": true,
 }
 
 // pathItemKeys lists the OpenAPI path-level keys that may sit alongside the
