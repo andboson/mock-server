@@ -28,6 +28,13 @@ var httpVerbs = map[string]bool{
 	"delete": true, "head": true, "options": true,
 }
 
+// pathItemKeys lists the OpenAPI path-level keys that may sit alongside the
+// HTTP verbs inside a path item.
+var pathItemKeys = map[string]bool{
+	"$ref": true, "summary": true, "description": true,
+	"servers": true, "parameters": true,
+}
+
 // specOps returns the "METHOD /path" keys of every operation in openapi.yaml.
 func specOps(t *testing.T) map[string]bool {
 	t.Helper()
@@ -41,9 +48,12 @@ func specOps(t *testing.T) map[string]bool {
 
 	ops := map[string]bool{}
 	for path, item := range doc.Paths {
-		for verb := range item {
-			require.True(t, httpVerbs[verb], "openapi.yaml path %s: %q is not an HTTP method", path, verb)
-			ops[strings.ToUpper(verb)+" "+path] = true
+		for key := range item {
+			require.Truef(t, httpVerbs[key] || pathItemKeys[key],
+				"openapi.yaml path %s: %q is not an HTTP method or path-level key", path, key)
+			if httpVerbs[key] {
+				ops[strings.ToUpper(key)+" "+path] = true
+			}
 		}
 	}
 	return ops
@@ -110,11 +120,16 @@ func TestContract_ClientCoversSpec(t *testing.T) {
 		assert.Truef(t, covered[op], "openapi.yaml operation %q has no pkg/client method", op)
 	}
 
-	// A new exported client method must join clientOps, so the mapping above
-	// cannot silently stop covering the client's surface.
+	// The client's surface must match clientOps in both directions: a new
+	// exported method must join clientOps, and a removed one must leave it.
 	typ := reflect.TypeOf(&client.Client{})
+	methods := map[string]bool{}
 	for i := range typ.NumMethod() {
 		name := typ.Method(i).Name
+		methods[name] = true
 		assert.Containsf(t, clientOps, name, "public client method %s is missing from clientOps", name)
+	}
+	for name := range clientOps {
+		assert.Truef(t, methods[name], "clientOps entry %s is not a public client method", name)
 	}
 }
