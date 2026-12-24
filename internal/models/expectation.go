@@ -188,6 +188,25 @@ type headerRule struct {
 	regex   *regexp.Regexp // "re:" rule: a value must match this
 }
 
+// UnmarshalYAML keeps request_json: null as a value, which yaml.v2 would otherwise read as a missing key.
+func (e *Expectation) UnmarshalYAML(unmarshal func(any) error) error {
+	type fields = Expectation
+	type Expectation fields // no UnmarshalYAML, so no recursion; the name shows in yaml errors
+	if err := unmarshal((*Expectation)(e)); err != nil {
+		return err
+	}
+
+	var keys map[string]any
+	if err := unmarshal(&keys); err != nil {
+		return err
+	}
+	if _, ok := keys["request_json"]; ok && e.RequestJSON == nil {
+		e.RequestJSON = JSONMessage("null")
+	}
+
+	return nil
+}
+
 // NonNull returns the decoded expectations as values, or an error with the position of the first null one.
 func NonNull(decoded []*Expectation) ([]Expectation, error) {
 	list := make([]Expectation, 0, len(decoded))

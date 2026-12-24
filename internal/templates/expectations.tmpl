@@ -237,9 +237,7 @@ $(document).ready(function() {
             // YAML rejects these characters or reads them as line breaks, except \ufeff in mid-string
             .replace(/[\u007f-\u009f\u2028\u2029\ufeff\ufffe\uffff]/g, function(c) {
                 return '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4);
-            })
-            // the YAML loader skips a lowercase null, but reads NULL as the request_json value
-            .replace(/^(    "request_json": )null/gm, '$1NULL') + '\n';
+            }) + '\n';
     }
 
     function downloadFile(content, filename, mimeType) {
