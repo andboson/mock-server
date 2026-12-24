@@ -56,15 +56,6 @@ func TestStore_AddExpectation(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name: "Invalid mock response file",
-			expectation: models.Expectation{
-				Method:       strPtr("GET"),
-				Path:         strPtr("/api/file"),
-				MockResponse: "@nonexistent_file.json",
-			},
-			wantErr: true,
-		},
-		{
 			name: "Valid times cap",
 			expectation: models.Expectation{
 				Method: new("GET"),
@@ -146,27 +137,33 @@ func TestStore_AddExpectation_CallerSuppliedID(t *testing.T) {
 	})
 }
 
-func TestStore_AddExpectation_FileLoading(t *testing.T) {
-	// Create temporary file
-	tmpDir := t.TempDir()
-	tmpFile := filepath.Join(tmpDir, "response.json")
-	fileContent := `{"message": "hello from file"}`
-	err := os.WriteFile(tmpFile, []byte(fileContent), 0o644)
-	require.NoError(t, err)
+func TestStore_neverReadsMockFiles(t *testing.T) {
+	secret := filepath.Join(t.TempDir(), "secret.txt")
+	require.NoError(t, os.WriteFile(secret, []byte("TOP-SECRET"), 0o600))
+	served := func(s *Store) string {
+		e, ok := s.Match("GET", "/x", "", nil, nil)
+		require.True(t, ok)
 
-	s := NewStore()
-	exp := models.Expectation{
-		Method:       strPtr("GET"),
-		Path:         strPtr("/api/file"),
-		MockResponse: "@" + tmpFile,
+		return e.MockResponse
 	}
 
-	err = s.AddExpectation(&exp)
-	require.NoError(t, err)
+	s := NewStore()
+	exp := &models.Expectation{Path: new("^/x$"), MockResponse: "@" + secret}
+	require.NoError(t, s.AddExpectation(exp))
+	require.Equal(t, "@"+secret, served(s))
 
-	exps := s.DumpAvailableExpectations()
-	require.Len(t, exps, 1)
-	require.Equal(t, "@"+tmpFile, exps[0].MockResponse)
+	require.NoError(t, s.PatchExpectation(exp.ID.String(), &models.ExpectationPatch{Name: new("renamed")}))
+	require.Equal(t, "@"+secret, served(s))
+
+	_, err := s.ReplaceExpectations([]models.Expectation{{Path: new("^/x$"), MockResponse: "@" + secret}})
+	require.NoError(t, err)
+	require.Equal(t, "@"+secret, served(s))
+}
+
+func TestStore_DumpShowsFileSource(t *testing.T) {
+	s := NewStore()
+	require.NoError(t, s.AddExpectation(&models.Expectation{MockResponse: "content", FileSourceOriginal: "@r.json"}))
+	require.Equal(t, "@r.json", s.DumpAvailableExpectations()[0].MockResponse)
 }
 
 func TestStore_AddExpectations(t *testing.T) {

@@ -28,6 +28,7 @@ The server is configured using Environment Variables:
 | `EXPECTATIONS_FILE` | Path to a JSON or YAML file containing expectations. | - |
 | `EXPECTATIONS_CONFIG_JSON` | JSON string containing expectations (useful for single-line config). | - |
 | `HISTORY_LIMIT` | Maximum number of requests kept in the history (oldest dropped first). `0` means unlimited. | `1000` |
+| `MOCK_FILES_DIR` | The only folder `@` mock files may be loaded from. | folder of `EXPECTATIONS_FILE`, else the working directory |
 | `PROXY_TARGET` | Base URL of a real upstream (e.g., `https://api.example.com`). When set, unmatched requests are forwarded to it and the response is recorded as a new expectation. Off when unset. See [Record/Proxy mode](#recordproxy-mode). | - |
 | `CORS_ALLOW_ORIGIN` | `Access-Control-Allow-Origin` value sent on `/api/*` responses. Mock responses never get CORS headers. | `*` |
 
@@ -55,7 +56,7 @@ Each expectation is an object with the following fields:
 - `seed`: Optional integer. Seeds the error/non-error sequence of that expectation, so the same sequence repeats across server restarts; when unset, the decisions are random.
 - `retry_after`: Optional non-negative integer of seconds, sent as the `Retry-After` header on `503` responses (`0` omits the header). `0` is a no-op on any status; any value above `0` requires `status: 503`, and negative values are rejected.
 - `stream_chunks`: Optional integer 0–1000. `0` (the default) writes the mock body in a single write; values 1–1000 write it in N roughly equal chunks with a flush between them, for SSE and chunked-transfer handling; negative values or values above 1000 are rejected. Injected `error_rate` responses are always written normally, never streamed.
-- `mock`: The response body string. Can start with `@` to load from a file (e.g. `@/path/to/response.json`). File references (`@...`) are only honored in the startup config; the REST API rejects them, except when re-saving an unchanged file-backed expectation.
+- `mock`: The response body string. Can start with `@` to load from a file (e.g. `@/path/to/response.json`). File references (`@...`) are only honored in the startup config and read once, at startup. The file must be inside the folder of `EXPECTATIONS_FILE` (the working directory when only `EXPECTATIONS_CONFIG_JSON` is set), or inside `MOCK_FILES_DIR` when that is set; a path that leads outside, also through `..` or a symlink, stops startup, and so does a symlink with an absolute target. Relative paths start from the working directory. The REST API rejects file references, except when re-saving an unchanged file-backed expectation, which keeps the content loaded at startup.
 
 #### Match precedence
 
@@ -69,7 +70,7 @@ A request no expectation matches gets `404` with the header `X-Mock-Server: unma
 
 > **Warning:** this mode is off by default and forwards **real traffic** to the upstream you name. Only point `PROXY_TARGET` at an environment you are allowed to hit.
 
-With `PROXY_TARGET` set, a request that no expectation matches is forwarded to that single upstream (method, path, query, headers, body) and the response is returned to the client as-is (redirects are not followed). The recorded response is saved as a new expectation matching method, path and body (`request_json` for JSON bodies, exact match otherwise), so replaying the same request receives the recorded response instead of hitting the upstream again. Response bodies over 10 MiB are streamed to the client but not saved. `/api/` management paths are never proxied; if the upstream is unreachable, the client gets `502` and nothing is saved.
+With `PROXY_TARGET` set, a request that no expectation matches is forwarded to that single upstream (method, path, query, headers, body) and the response is returned to the client as-is (redirects are not followed). The recorded response is saved as a new expectation matching method, path and body (`request_json` for JSON bodies, exact match otherwise), so replaying the same request receives the recorded response instead of hitting the upstream again. Response bodies over 10 MiB are streamed to the client but not saved. A response starting with `@` is not saved either, because an export of it would be read as a file path, so each such request goes to the upstream. `/api/` management paths are never proxied; if the upstream is unreachable, the client gets `502` and nothing is saved.
 
 Redaction applies **only to saved expectations**: `Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization` and `X-Api-Key` response headers are stored as `[REDACTED]`, and hop-by-hop headers plus `Content-Length` are dropped. The live response is returned unmodified, and request bodies (which may carry secrets) are stored in full.
 
@@ -88,7 +89,7 @@ Redaction applies **only to saved expectations**: `Authorization`, `Cookie`, `Se
   status: 200
   headers:
     Content-Type: application/json
-  mock: "@/app/test_response.json"
+  mock: "@/app/data/test_response.json"
 ```
 
 #### GET Requests and Query Parameters
@@ -163,7 +164,7 @@ Every entry must match: a bare string is an exact match of the header value, `*`
 SERVER_ADDR_HTTP=:8080 EXPECTATIONS_FILE=./internal/testdata/expectations.json go run cmd/main.go
 
 # Or with docker
-docker run -p 8081:8081 -e SERVER_ADDR_HTTP=":8081" -e EXPECTATIONS_FILE="/app/expectations.yaml" -v $(pwd)/internal/testdata/expectations.yaml:/app/expectations.yaml andboson/mock-server:latest
+docker run -p 8081:8081 -e SERVER_ADDR_HTTP=":8081" -e EXPECTATIONS_FILE="/app/data/expectations.yaml" -v $(pwd)/internal/testdata:/app/data:ro andboson/mock-server:latest
 ```
 
 
