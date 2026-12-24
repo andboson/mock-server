@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - The dashboard's YAML export keeps every expectation field and quotes its values; it dropped fields such as `id`, `times` and `request_json`, and some patterns and header values made a file that did not load. The file is now written in YAML's JSON-like (flow) style
 - A YAML expectations file with `request_json: "null"` or `"~"` (quoted) failed to load; it now loads as that string
+- Record/proxy mode forwards an escaped path as the client sent it: `/100%25` went to `/` and `/a%2Fb` to `/a/b`. Only characters a URL cannot carry, such as `|`, are percent-encoded on the way. A path with an encoded slash (`%2F`) is no longer saved, because matching cannot tell it from a literal one. A `CONNECT` request whose path has `..` or `//` now gets `502`; it was forwarded as a cleaned, different path. Recordings made by earlier versions for escaped paths may hold the answer of another URL: record them again
 
 ## [2.0.0] - 2026-12-24
 
