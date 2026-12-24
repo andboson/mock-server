@@ -22,7 +22,7 @@ Deps: `google/uuid`, `yaml.v2` (reads values), `yaml.v3` (strict check), `moul.i
 
 ## Startup (`cmd/main.go`)
 
-1. `config.NewConfig()`: file first, then env JSON, appended; then loads the `@file` mocks. Unknown fields, repeated YAML keys, an unsupported extension or an unreadable mock file -> fatal.
+1. `config.NewConfig()`: file first, then env JSON, appended; then loads the `@file` mocks. Unknown fields, a `null` config or entry, repeated YAML keys, content after the first YAML document, an unsupported extension or an unreadable mock file -> fatal.
 2. `HISTORY_LIMIT` is parsed here (not in `config`): default 1000, `0` = unlimited, invalid -> fatal.
 3. `store.AddExpectations` validates each expectation, compiles its regexes and assigns a fresh UUID to those without an `id`; one that repeats an earlier `id` replaces it in place. Invalid -> fatal.
 4. Templates parsed (fail fast), `server.NewServer(SERVER_ADDR_HTTP)` (default `:8081`).
@@ -54,7 +54,7 @@ Go 1.22 `ServeMux` method+path patterns (a `GET` pattern also serves `HEAD`):
 
 The catch-all serves the dashboard only when `RequestURI == "/"` exactly and method is GET (so `/?x=1` is treated as a mock request). Everything else goes to `ServeMocks`. Because `/` is method-less, an API path with an unregistered method falls through to it: `POST /api/history` is matched against the expectations like any mock request. So the README's "reserved paths can't be mocked" holds only for the registered method+path pairs above.
 
-Create, replace and patch bodies are decoded strictly: unknown fields -> `400`. Only `PUT /api/expectations` limits its body: over 10 MiB (`maxRequestBodyBytes`) -> `413`. The bodies of `POST /api/expectation` and `PUT`/`PATCH /api/expectation/{id}` have no limit.
+Create, replace and patch bodies are decoded strictly: unknown fields -> `400`. `null` as the `POST /api/expectation` or `PUT /api/expectation/{id}` body, or as the `PUT /api/expectations` body or an entry of it -> `400`. Only `PUT /api/expectations` limits its body: over 10 MiB (`maxRequestBodyBytes`) -> `413`. The bodies of `POST /api/expectation` and `PUT`/`PATCH /api/expectation/{id}` have no limit.
 
 ## Mock request lifecycle (`mocks_handler.go`)
 

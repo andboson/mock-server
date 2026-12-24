@@ -19,6 +19,8 @@ import (
 
 const errFileMock = "file-based mock responses cannot be set via the API"
 
+var errNotObject = errors.New("expected a JSON object")
+
 // decodeStrict decodes JSON from r into v, rejecting fields v does not have.
 func decodeStrict(r io.Reader, v any) error {
 	return newStrictDecoder(r).Decode(v)
@@ -28,6 +30,18 @@ func newStrictDecoder(r io.Reader) *json.Decoder {
 	dec := json.NewDecoder(r)
 	dec.DisallowUnknownFields()
 	return dec
+}
+
+// decodeExpectation decodes one expectation strictly, rejecting null.
+func decodeExpectation(r io.Reader) (*models.Expectation, error) {
+	var req *models.Expectation
+	if err := decodeStrict(r, &req); err != nil {
+		return nil, err
+	}
+	if req == nil {
+		return nil, errNotObject
+	}
+	return req, nil
 }
 
 // storeErrorStatus picks the HTTP status for an error from adding or updating an expectation.
@@ -47,8 +61,8 @@ func (h *Server) AddExpectationHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	var req models.Expectation
-	if err := decodeStrict(r.Body, &req); err != nil {
+	req, err := decodeExpectation(r.Body)
+	if err != nil {
 		http.Error(w, fmt.Sprintf("Invalid request body: %v", err), http.StatusBadRequest)
 		return
 	}
@@ -67,7 +81,7 @@ func (h *Server) AddExpectationHandler(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusOK
 		}
 	}
-	if err := h.store.AddExpectation(&req); err != nil {
+	if err := h.store.AddExpectation(req); err != nil {
 		log.Printf("Failed to add expectation: %v", err)
 		http.Error(w, fmt.Sprintf("Failed to add expectation: %v", err), storeErrorStatus(err))
 		return
@@ -209,13 +223,13 @@ func (h *Server) UpdateExpectationHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	var req models.Expectation
-	if err := decodeStrict(r.Body, &req); err != nil {
+	req, err := decodeExpectation(r.Body)
+	if err != nil {
 		http.Error(w, fmt.Sprintf("Invalid request body: %v", err), http.StatusBadRequest)
 		return
 	}
 
-	if err := h.store.UpdateExpectation(id, &req); err != nil {
+	if err := h.store.UpdateExpectation(id, req); err != nil {
 		log.Printf("Failed to update expectation: %v", err)
 		http.Error(w, fmt.Sprintf("Failed to update expectation: %v", err), storeErrorStatus(err))
 		return
@@ -276,9 +290,9 @@ func (h *Server) GetAllExpectationsHandler(w http.ResponseWriter, _ *http.Reques
 
 // ReplaceExpectationsHandler replaces the whole expectation set with the array in the request body.
 func (h *Server) ReplaceExpectationsHandler(w http.ResponseWriter, r *http.Request) {
-	var req []models.Expectation
+	var decoded []*models.Expectation
 	dec := newStrictDecoder(http.MaxBytesReader(w, r.Body, maxRequestBodyBytes))
-	if err := dec.Decode(&req); err != nil {
+	if err := dec.Decode(&decoded); err != nil {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
 			http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
@@ -291,8 +305,13 @@ func (h *Server) ReplaceExpectationsHandler(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "Invalid request body: unexpected data after the JSON array", http.StatusBadRequest)
 		return
 	}
-	if req == nil {
+	if decoded == nil {
 		http.Error(w, "Invalid request body: expected a JSON array", http.StatusBadRequest)
+		return
+	}
+	req, err := models.NonNull(decoded)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Invalid request body: %v", err), http.StatusBadRequest)
 		return
 	}
 	for i := range req {

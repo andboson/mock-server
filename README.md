@@ -32,7 +32,7 @@ The server is configured using Environment Variables:
 | `PROXY_TARGET` | Base URL of a real upstream (e.g., `https://api.example.com`). When set, unmatched requests are forwarded to it and the response is recorded as a new expectation. Off when unset. See [Record/Proxy mode](#recordproxy-mode). | - |
 | `CORS_ALLOW_ORIGIN` | `Access-Control-Allow-Origin` value sent on `/api/*` responses. Mock responses never get CORS headers. | `*` |
 
-The expectations file must end in `.json`, `.yaml` or `.yml`. The server refuses to start, with an error naming the source, when an expectation has an unknown field (for example `body` instead of `mock`), a YAML file repeats a key, or the file has another extension. The output of `GET /api/expectations` and the dashboard's JSON export load as they are: `id` is kept and `matched_count` starts at zero. The dashboard's YAML export leaves out some fields, such as `id`, `times` and `request_json`.
+The expectations file must end in `.json`, `.yaml` or `.yml`. The server refuses to start, with an error naming the source, when an expectation has an unknown field (for example `body` instead of `mock`), a YAML file repeats a key, or the file has another extension. It also refuses a config that is only `null` (or `~` in YAML), a `null` entry (a bare `-` in YAML; the error gives its index, counted from 0) and a YAML file with content after its first document. An empty YAML file, or one with only comments, holds no expectations, and an entry written as `{}` matches every request. The output of `GET /api/expectations` and the dashboard's JSON export load as they are: `id` is kept and `matched_count` starts at zero. The dashboard's YAML export leaves out some fields, such as `id`, `times` and `request_json`.
 
 Request bodies over 10 MiB are rejected with `413`.
 
@@ -278,7 +278,7 @@ Paths under `/api/expectation`, `/api/expectations` and `/api/history` are reser
 
 Probe traffic is never recorded in the request history or the dashboard: `GET /healthz`, `GET /openapi.yaml` and requests to `/api/*` paths that match no registered route are excluded (other methods on `/healthz` are answered too). Health checks and spec fetches would otherwise show up as unmatched entries, indistinguishable from real application traffic; paths that merely look similar (`/healthzfoo`, `/apixyz`) are still recorded and can match expectations.
 
-`POST`, `PUT` and `PATCH` accept only the fields listed under [Expectation Format](#expectation-format), plus `id`, a UUID that is ignored, so that an exported expectation can be sent back. An unknown field, an invalid regex or a file mock response that can't be loaded returns `400` with the reason.
+`POST`, `PUT` and `PATCH` accept only the fields listed under [Expectation Format](#expectation-format), plus `id`, a UUID that is ignored, so that an exported expectation can be sent back. An unknown field, an invalid regex or a file mock response that can't be loaded returns `400` with the reason. So does `null` as the body of `POST /api/expectation` or `PUT /api/expectation/{id}`, or as the body or an entry of `PUT /api/expectations`.
 
 ### Waiting for asynchronous calls
 
