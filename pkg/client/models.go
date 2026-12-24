@@ -90,7 +90,7 @@ type HistoryFilter struct {
 type HistoryWait struct {
 	Entries []HistoryEntry
 	// TimedOut is set when the wait ended without an entry arriving. The
-	// Entries collected so far (possibly none) are then the confirmed-absence
+	// Entries collected so far (possibly none) are then the no-recorded-request
 	// answer; check TimedOut, not len(Entries), to tell it from a success.
 	TimedOut bool
 }
