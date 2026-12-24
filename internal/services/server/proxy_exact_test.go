@@ -149,6 +149,7 @@ func Test_serveProxy_binaryRequestIsNotLogged(t *testing.T) {
 
 	require.Empty(t, store.DumpAvailableExpectations())
 	require.Contains(t, logged.String(), "not saved")
+	require.Contains(t, logged.String(), "is not text")
 	require.NotContains(t, logged.String(), "secret")
 }
 
@@ -263,4 +264,19 @@ func Test_serveProxy_nonTextHeaderIsNotSaved(t *testing.T) {
 
 	require.Equal(t, latin1, w.Header().Get("Content-Disposition"))
 	require.Empty(t, store.DumpAvailableExpectations()) // a JSON export would replace the byte
+}
+
+func Test_serveProxy_largestGzipResponseIsSaved(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Encoding", "gzip")
+		_, _ = w.Write(gzipped(t, bytes.Repeat([]byte("x"), maxRequestBodyBytes)))
+	}))
+	defer upstream.Close()
+
+	srv, store := newProxyTestServer(t, upstream.URL)
+	doWithHeaders(t, srv, http.MethodGet, "/big", "", map[string]string{"Accept-Encoding": "gzip"})
+
+	saved := store.DumpAvailableExpectations()
+	require.Len(t, saved, 1)
+	require.Len(t, saved[0].MockResponse, maxRequestBodyBytes)
 }

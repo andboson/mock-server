@@ -825,6 +825,7 @@ func Test_Match_requestPatternEdges(t *testing.T) {
 		{"^$ rejects a query", "^$", "GET", "a=1", false},
 		{".* still rejects an empty body", ".*", "POST", "", false},
 		{"a malformed query pattern is not compared by its valid part", "a=1&b=%zz", "GET", "a=1", false},
+		{"a malformed query is not compared by its valid part", "b=2&a=1", "GET", "a=1&b=2&c=%zz", false},
 		{"a malformed query pattern is a regex", "^a=[0-9]+;?$", "GET", "a=12", true},
 	}
 
