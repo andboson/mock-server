@@ -1,0 +1,111 @@
+package config
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/andboson/mock-server/v2/internal/models"
+	"github.com/andboson/mock-server/v2/internal/services/expectations"
+
+	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v2"
+)
+
+func writeConfig(t *testing.T, name, content string) string {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), name)
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+
+	return path
+}
+
+func Test_LoadExpectationsFromFile_rejectsMistakes(t *testing.T) {
+	tests := []struct{ name, file, content, want string }{
+		{"unknown JSON field", "e.json", `[{"path":"/x","body":"oops"}]`, "body"},
+		{"unknown YAML field", "e.yaml", "- path: /x\n  status_code: 500\n", "status_code"},
+		{"repeated YAML key", "e.yaml", "- path: /x\n  path: /y\n", "path"},
+		{"data after the JSON array", "e.json", `[{"path":"/x"}] [{"path":"/y"}]`, "after the JSON array"},
+		{"empty JSON file", "e.json", "", "empty"},
+		{"unsupported extension", "e.txt", `[]`, ".json, .yaml or .yml"},
+		{"missing extension", "expectations", `[]`, ".json, .yaml or .yml"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := writeConfig(t, tt.file, tt.content)
+			err := (&Config{}).LoadExpectationsFromFile(path)
+
+			require.ErrorContains(t, err, tt.want)
+			require.ErrorContains(t, err, path)
+		})
+	}
+}
+
+func Test_LoadExpectationsFromFile_extensionCase(t *testing.T) {
+	for name, content := range map[string]string{
+		"e.JSON": `[{"path":"/x"}]`,
+		"e.YML":  "- path: /x\n",
+	} {
+		c := &Config{}
+		require.NoError(t, c.LoadExpectationsFromFile(writeConfig(t, name, content)))
+		require.Len(t, c.Expectations(), 1, name)
+	}
+}
+
+func Test_NewConfig_rejectsMistakesInEnv(t *testing.T) {
+	for want, content := range map[string]string{
+		"body":                 `[{"path":"/x","body":"oops"}]`,
+		"after the JSON array": `[{"path":"/x"}] trailing`,
+	} {
+		t.Setenv(expectationsConfig, content)
+		_, err := NewConfig()
+
+		require.ErrorContains(t, err, want)
+		require.ErrorContains(t, err, expectationsConfig)
+	}
+}
+
+func Test_LoadExpectationsFromFile_exportedExpectations(t *testing.T) {
+	source := expectations.NewStore()
+	require.NoError(t, source.AddExpectation(&models.Expectation{
+		Name: "charge", Times: new(2), Method: new("POST"), Path: new("^/x$"),
+		RequestJSON: models.JSONMessage(`{"a":1}`), RequestHeaders: map[string]string{"X-A": "*"},
+		StatusCode: 503, ResponseHeaders: map[string]string{"X-B": "b"}, MockResponse: "m",
+		DelayMS: 5, ErrorRate: 50, Seed: new(7), RetryAfter: 3, StreamChunks: 2,
+	}))
+	_, ok := source.Match("POST", "/x", `{"a":1}`, map[string][]string{"X-A": {"1"}}, nil)
+	require.True(t, ok)
+
+	exported, err := json.Marshal(source.DumpAvailableExpectations())
+	require.NoError(t, err)
+
+	var generic any
+	require.NoError(t, json.Unmarshal(exported, &generic))
+	asYAML, err := yaml.Marshal(generic)
+	require.NoError(t, err)
+
+	var want []map[string]any
+	require.NoError(t, json.Unmarshal(exported, &want))
+	require.Equal(t, float64(1), want[0]["matched_count"])
+	want[0]["matched_count"] = float64(0) // a restart counts from zero
+
+	for name, content := range map[string]string{"e.json": string(exported), "e.yaml": string(asYAML)} {
+		t.Run(name, func(t *testing.T) {
+			c := &Config{}
+			require.NoError(t, c.LoadExpectationsFromFile(writeConfig(t, name, content)))
+
+			store := expectations.NewStore()
+			require.NoError(t, store.AddExpectations(c.Expectations()))
+
+			got, err := json.Marshal(store.DumpAvailableExpectations())
+			require.NoError(t, err)
+
+			wantJSON, err := json.Marshal(want)
+			require.NoError(t, err)
+			require.JSONEq(t, string(wantJSON), string(got))
+		})
+	}
+}

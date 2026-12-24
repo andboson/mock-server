@@ -24,7 +24,7 @@ Deps: `google/uuid`, `yaml.v2`, `moul.io/http2curl`, `testify` (tests).
 
 1. `config.NewConfig()`: file first, then env JSON, appended.
 2. `HISTORY_LIMIT` is parsed here (not in `config`): default 1000, `0` = unlimited, invalid -> fatal.
-3. `store.AddExpectations` compiles regexes, loads `@file` mocks, assigns fresh UUIDs (IDs are never loaded from config).
+3. `store.AddExpectations` compiles regexes, loads `@file` mocks, assigns a fresh UUID to those without an `id`.
 4. Templates parsed (fail fast), `server.NewServer(SERVER_ADDR_HTTP)` (default `:8081`).
 5. SIGINT/SIGTERM -> `srv.Stop` with a 10s graceful-shutdown timeout. Server has `ReadHeaderTimeout` 10s and `IdleTimeout` 120s; no `ReadTimeout`/`WriteTimeout`.
 
@@ -65,7 +65,7 @@ The catch-all serves the dashboard only when `RequestURI == "/"` exactly and met
 
 ## Data model
 
-- `Expectation`: `ID` (uuid, generated), `MatchedCount` (`matched_count` in JSON, never loaded from YAML), `Method/Path/Request` (`*string`), `StatusCode`, `ResponseHeaders`, `MockResponse`, `FileSourceOriginal` (internal: the `@path` string when file-backed).
+- `Expectation`: `ID` (uuid, generated unless given), `MatchedCount` (`matched_count` in JSON, always starts at zero), `Method/Path/Request` (`*string`), `StatusCode`, `ResponseHeaders`, `MockResponse`, `FileSourceOriginal` (internal: the `@path` string when file-backed).
 - `HistoryItem` embeds `http.Request` plus original body, mock body, dump, cURL, matched flag, expectation ID, date. `HistoryEntry` is its JSON view (`Entry()`); `pkg/client.HistoryEntry` mirrors it by hand.
 - `@file` mocks: `CheckMockResponse` reads the file at add/update time and stores the content in `MockResponse`; `DumpAvailableExpectations` substitutes the `@path` back for display/export. The API rejects `@...` mocks (arbitrary file read) except a PUT that re-sends the expectation's existing `FileSourceOriginal`.
 
@@ -94,4 +94,3 @@ The API shape is described in four places that are updated by hand: handlers (`i
 - No match precedence beyond creation order (newest wins); path regexes are unanchored.
 - API request bodies have no size limit; no `WriteTimeout`.
 - All state is in memory; a restart restores only config-file/env expectations.
-- Unknown `EXPECTATIONS_FILE` extension is silently ignored (loads nothing, no error).
