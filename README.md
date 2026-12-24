@@ -76,7 +76,7 @@ Some exchanges are never saved, and the log says why: a non-GET request with a q
 
 `/api/` management paths are never proxied; if the upstream is unreachable, the client gets `502` and nothing is saved.
 
-Redaction applies **only to saved expectations**: `Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization` and `X-Api-Key` response headers are stored as `[REDACTED]`, and hop-by-hop headers, `Content-Length` and `Content-Encoding` (bodies are saved decoded) are dropped. The live response is returned unmodified, Request paths, `GET` queries, request bodies, response bodies and the remaining response headers may carry secrets and are stored in full.
+Redaction applies **only to saved expectations**: `Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization` and `X-Api-Key` response headers are stored as `[REDACTED]`, and hop-by-hop headers, `Content-Length` and `Content-Encoding` (bodies are saved decoded) are dropped. The live response is returned unmodified. Request paths, `GET` queries, request bodies, response bodies and the remaining response headers may carry secrets and are stored in full.
 
 #### Example `expectations.yaml`
 
