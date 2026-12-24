@@ -108,7 +108,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ExpectationId'
         '400':
-          description: Invalid JSON, unknown field, invalid regex, `times` below 1, out-of-range `delay_ms` or invalid fault-injection fields or file-based mock response
+          description: Invalid JSON, `null`, unknown field, invalid regex, `times` below 1, out-of-range `delay_ms` or invalid fault-injection fields or file-based mock response
         '500':
           description: Internal server error
     patch:

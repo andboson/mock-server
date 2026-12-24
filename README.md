@@ -278,7 +278,7 @@ Paths under `/api/expectation`, `/api/expectations` and `/api/history` are reser
 
 Probe traffic is never recorded in the request history or the dashboard: `GET /healthz`, `GET /openapi.yaml` and requests to `/api/*` paths that match no registered route are excluded (other methods on `/healthz` are answered too). Health checks and spec fetches would otherwise show up as unmatched entries, indistinguishable from real application traffic; paths that merely look similar (`/healthzfoo`, `/apixyz`) are still recorded and can match expectations.
 
-`POST`, `PUT` and `PATCH` accept only the fields listed under [Expectation Format](#expectation-format), plus `id`, a UUID that is ignored, so that an exported expectation can be sent back. An unknown field, an invalid regex or a file mock response that can't be loaded returns `400` with the reason. So does `null` as the body of `POST /api/expectation`, or as the body or an entry of `PUT /api/expectations`.
+`POST`, `PUT` and `PATCH` accept only the fields listed under [Expectation Format](#expectation-format), plus `id`, a UUID that is ignored, so that an exported expectation can be sent back. An unknown field, an invalid regex or a file mock response that can't be loaded returns `400` with the reason. So does `null` as the body of `POST /api/expectation` or `PUT /api/expectation/{id}`, or as the body or an entry of `PUT /api/expectations`.
 
 ### Waiting for asynchronous calls
 
