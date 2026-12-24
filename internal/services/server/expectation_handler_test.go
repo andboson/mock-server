@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -467,6 +468,80 @@ func TestServer_PatchNullChangesNothing(t *testing.T) {
 	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	require.Equal(t, before, store.DumpAvailableExpectations())
+}
+
+// strictBodyEndpoints are the endpoints that store expectations; wrap turns one expectation into a body.
+var strictBodyEndpoints = []struct {
+	name, method, path string
+	wrap               func(object string) string
+}{
+	{"POST", http.MethodPost, "/api/expectation", func(object string) string { return object }},
+	{"PUT", http.MethodPut, "/api/expectation/" + strictBodyID, func(object string) string { return object }},
+	{"PATCH", http.MethodPatch, "/api/expectation/" + strictBodyID, func(object string) string { return object }},
+	{"PUT all", http.MethodPut, "/api/expectations", func(object string) string { return "[" + object + "]" }},
+}
+
+const strictBodyID = "11111111-1111-1111-1111-111111111111"
+
+func Test_decodeStrict_refusedBodyChangesNothing(t *testing.T) {
+	const object = `{"id":"` + strictBodyID + `","path":"/new","mock":"new"}`
+	tooBig := strings.Repeat(" ", maxRequestBodyBytes)
+
+	tests := []struct {
+		name, object, suffix, want string
+		status                     int
+	}{
+		{"text after the value", object, ` garbage`, "unexpected data after the JSON value", http.StatusBadRequest},
+		{"second value", object, ` {}`, "unexpected data after the JSON value", http.StatusBadRequest},
+		{"stray bracket", object, `]`, "unexpected data after the JSON value", http.StatusBadRequest},
+		{"stray brace", object, ` }`, "unexpected data after the JSON value", http.StatusBadRequest},
+		{"value over the limit", `{"mock":"` + tooBig + `"}`, "", "Request body too large", http.StatusRequestEntityTooLarge},
+		{"whitespace over the limit", object, tooBig, "Request body too large", http.StatusRequestEntityTooLarge},
+	}
+
+	for _, ep := range strictBodyEndpoints {
+		for _, tt := range tests {
+			t.Run(ep.name+" "+tt.name, func(t *testing.T) {
+				srv, store := newTestServer(t)
+				require.NoError(t, store.AddExpectation(&models.Expectation{ID: uuid.MustParse(strictBodyID), Path: new("/old"), MockResponse: "old"}))
+				before := store.DumpAvailableExpectations()
+
+				resp := do(srv, ep.method, ep.path, ep.wrap(tt.object)+tt.suffix)
+				require.Equal(t, tt.status, resp.Code)
+				require.Contains(t, resp.Body.String(), tt.want)
+				require.Equal(t, before, store.DumpAvailableExpectations())
+			})
+		}
+	}
+}
+
+func Test_decodeStrict_acceptedBody(t *testing.T) {
+	const object = `{"path":"/new","mock":"new"}`
+
+	for _, ep := range strictBodyEndpoints {
+		body := ep.wrap(object)
+		fill := maxRequestBodyBytes - len(body)
+		tests := []struct{ name, body, mock string }{
+			{"trailing whitespace", body + " \r\n\t", "new"},
+			{"value of exactly the limit", ep.wrap(`{"path":"/new","mock":"new` + strings.Repeat("x", fill) + `"}`), "new" + strings.Repeat("x", fill)},
+			{"whitespace up to the limit", body + strings.Repeat(" ", fill), "new"},
+		}
+
+		for _, tt := range tests {
+			t.Run(ep.name+" "+tt.name, func(t *testing.T) {
+				srv, store := newTestServer(t)
+				require.NoError(t, store.AddExpectation(&models.Expectation{ID: uuid.MustParse(strictBodyID), Path: new("/old"), MockResponse: "old"}))
+
+				resp := do(srv, ep.method, ep.path, tt.body)
+				require.Less(t, resp.Code, 300, resp.Body.String())
+
+				stored := store.DumpAvailableExpectations()
+				require.True(t, slices.ContainsFunc(stored, func(e models.Expectation) bool {
+					return *e.Path == "/new" && e.MockResponse == tt.mock
+				}), "the new expectation is not stored")
+			})
+		}
+	}
 }
 
 func TestServer_InvalidRegexRejected(t *testing.T) {

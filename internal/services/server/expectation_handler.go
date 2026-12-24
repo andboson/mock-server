@@ -19,23 +19,43 @@ import (
 
 const errFileMock = "file-based mock responses cannot be set via the API"
 
-var errNotObject = errors.New("expected a JSON object")
+var (
+	errNotObject    = errors.New("expected a JSON object")
+	errTrailingData = errors.New("unexpected data after the JSON value")
+)
 
-// decodeStrict decodes JSON from r into v, rejecting fields v does not have.
-func decodeStrict(r io.Reader, v any) error {
-	return newStrictDecoder(r).Decode(v)
+// decodeStrict decodes the request body into v, rejecting unknown fields, data after the value and a body over the limit.
+func decodeStrict(w http.ResponseWriter, r *http.Request, v any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBodyBytes))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+
+	_, err := dec.Token()
+	if errors.Is(err, io.EOF) {
+		return nil
+	}
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		return err
+	}
+
+	return errTrailingData
 }
 
-func newStrictDecoder(r io.Reader) *json.Decoder {
-	dec := json.NewDecoder(r)
-	dec.DisallowUnknownFields()
-	return dec
+// writeDecodeError answers 413 for a body over the limit and 400 with the reason for any other decoding error.
+func writeDecodeError(w http.ResponseWriter, err error) {
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+	http.Error(w, fmt.Sprintf("Invalid request body: %v", err), http.StatusBadRequest)
 }
 
 // decodeExpectation decodes one expectation strictly, rejecting null.
-func decodeExpectation(r io.Reader) (*models.Expectation, error) {
+func decodeExpectation(w http.ResponseWriter, r *http.Request) (*models.Expectation, error) {
 	var req *models.Expectation
-	if err := decodeStrict(r, &req); err != nil {
+	if err := decodeStrict(w, r, &req); err != nil {
 		return nil, err
 	}
 	if req == nil {
@@ -61,9 +81,9 @@ func (h *Server) AddExpectationHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	req, err := decodeExpectation(r.Body)
+	req, err := decodeExpectation(w, r)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Invalid request body: %v", err), http.StatusBadRequest)
+		writeDecodeError(w, err)
 		return
 	}
 	if strings.HasPrefix(req.MockResponse, "@") {
@@ -223,9 +243,9 @@ func (h *Server) UpdateExpectationHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	req, err := decodeExpectation(r.Body)
+	req, err := decodeExpectation(w, r)
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Invalid request body: %v", err), http.StatusBadRequest)
+		writeDecodeError(w, err)
 		return
 	}
 
@@ -254,8 +274,8 @@ func (h *Server) PatchExpectationHandler(w http.ResponseWriter, r *http.Request)
 	}
 
 	var patch models.ExpectationPatch
-	if err := decodeStrict(r.Body, &patch); err != nil {
-		http.Error(w, fmt.Sprintf("Invalid request body: %v", err), http.StatusBadRequest)
+	if err := decodeStrict(w, r, &patch); err != nil {
+		writeDecodeError(w, err)
 		return
 	}
 
@@ -291,18 +311,8 @@ func (h *Server) GetAllExpectationsHandler(w http.ResponseWriter, _ *http.Reques
 // ReplaceExpectationsHandler replaces the whole expectation set with the array in the request body.
 func (h *Server) ReplaceExpectationsHandler(w http.ResponseWriter, r *http.Request) {
 	var decoded []*models.Expectation
-	dec := newStrictDecoder(http.MaxBytesReader(w, r.Body, maxRequestBodyBytes))
-	if err := dec.Decode(&decoded); err != nil {
-		var tooBig *http.MaxBytesError
-		if errors.As(err, &tooBig) {
-			http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
-			return
-		}
-		http.Error(w, fmt.Sprintf("Invalid request body: %v", err), http.StatusBadRequest)
-		return
-	}
-	if dec.More() {
-		http.Error(w, "Invalid request body: unexpected data after the JSON array", http.StatusBadRequest)
+	if err := decodeStrict(w, r, &decoded); err != nil {
+		writeDecodeError(w, err)
 		return
 	}
 	if decoded == nil {
