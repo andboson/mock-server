@@ -18,7 +18,7 @@ A single-binary, in-memory HTTP mock server (Go, `net/http` only, no framework).
 | `internal/services/server/openapi.yaml` | Hand-written API spec, served at `GET /openapi.yaml` |
 | `internal/testdata` | Sample expectations (JSON/YAML) used by tests, README and docker-compose |
 
-Deps: `google/uuid`, `yaml.v2`, `moul.io/http2curl`, `testify` (tests).
+Deps: `google/uuid`, `yaml.v2` (reads values), `yaml.v3` (strict check), `moul.io/http2curl`, `testify` (tests).
 
 ## Startup (`cmd/main.go`)
 
