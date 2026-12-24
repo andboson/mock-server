@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Breaking:** the server no longer starts when `EXPECTATIONS_FILE` or `EXPECTATIONS_CONFIG_JSON` is only `null` (or `~` in YAML), or has a `null` entry (a bare `-` in YAML). A `null` config loaded nothing, and a `null` entry answered every request with an empty `200`; write `{}` for an entry that matches every request
+- **Breaking:** the server no longer starts when a YAML expectations file has content after its first document (`---`); the extra documents were silently ignored
+- **Breaking:** `POST /api/expectation` with `null` and `PUT /api/expectations` with a `null` entry answer `400` and store nothing; they created an expectation that answered every request
+
 ## [2.0.0-rc.2] - 2026-12-24
 
 ### Changed

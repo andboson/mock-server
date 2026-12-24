@@ -20,6 +20,9 @@ const MaxDelayMS = 60000
 // emptyPattern is the only Request pattern that matches an empty body or GET query.
 const emptyPattern = "^$"
 
+// errNullExpectation reports a null where an expectation is required.
+var errNullExpectation = errors.New("is null: expected an object")
+
 // Expectation represents a mock rule containing request matching criteria and the expected response.
 type Expectation struct {
 	ID           uuid.UUID `json:"id" yaml:"id,omitempty"`
@@ -182,6 +185,19 @@ type headerRule struct {
 	present bool           // "*" rule: the header must be present, its value unconstrained
 	exact   string         // bare string rule: a value must equal this ("" when the rule is not exact)
 	regex   *regexp.Regexp // "re:" rule: a value must match this
+}
+
+// NonNull returns the decoded expectations as values, or an error with the position of the first null one.
+func NonNull(decoded []*Expectation) ([]Expectation, error) {
+	list := make([]Expectation, 0, len(decoded))
+	for i, e := range decoded {
+		if e == nil {
+			return nil, fmt.Errorf("expectation at index %d %w", i, errNullExpectation)
+		}
+		list = append(list, *e)
+	}
+
+	return list, nil
 }
 
 func (e *Expectation) String() string {

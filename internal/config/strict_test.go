@@ -31,6 +31,20 @@ func Test_LoadExpectationsFromFile_rejectsMistakes(t *testing.T) {
 		{"data after the JSON array", "e.json", `[{"path":"/x"}] [{"path":"/y"}]`, "after the JSON array"},
 		{"empty JSON file", "e.json", "", "empty JSON:"},
 		{"YAML id that is not a UUID", "e.yaml", "- id: charge-1\n", "UUID"},
+		{"null JSON config", "e.json", " null\n", "config is null"},
+		{"null YAML config", "e.yaml", "null\n", "config is null"},
+		{"NULL YAML config", "e.yaml", "NULL\n", "config is null"},
+		{"tilde YAML config", "e.yaml", "---\n~\n", "config is null"},
+		{"null JSON entry", "e.json", `[{"path":"/x"}, null]`, "expectation at index 1 is null"},
+		{"bare YAML entry", "e.yaml", "- path: /x\n-\n", "expectation at index 1 is null"},
+		{"null YAML entry", "e.yaml", "- path: /x\n- null\n", "expectation at index 1 is null"},
+		{"NULL YAML entry", "e.yaml", "- path: /x\n- NULL\n", "expectation at index 1 is null"},
+		{"tilde YAML entry", "e.yaml", "- path: /x\n- ~\n", "expectation at index 1 is null"},
+		{"YAML alias to a null entry", "e.yaml", "- &a {path: /x}\n- *a\n- &n null\n- *n\n", "expectation at index 2 is null"},
+		{"two YAML documents", "e.yaml", "- path: /x\n---\n- path: /y\n", "after the first YAML document"},
+		{"null second YAML document", "e.yaml", "- path: /x\n---\nnull\n", "after the first YAML document"},
+		{"content after an empty YAML document", "e.yaml", "---\n---\n- path: /x\n", "after the first YAML document"},
+		{"content after two empty YAML documents", "e.yaml", "- path: /x\n---\n---\n- path: /y\n", "after the first YAML document"},
 		{"unsupported extension", "e.txt", `[]`, ".json, .yaml or .yml"},
 		{"missing extension", "expectations", `[]`, ".json, .yaml or .yml"},
 	}
@@ -77,10 +91,32 @@ func Test_LoadExpectationsFromFile_yamlValuesKeepTheirMeaning(t *testing.T) {
 	require.JSONEq(t, `{"day":"2026-01-01","on_sale":true,"sizes":{"1":"s","true":"t"}}`, string(c.Expectations()[0].RequestJSON))
 }
 
-func Test_LoadExpectationsFromFile_emptyYAML(t *testing.T) {
-	c := &Config{}
-	require.NoError(t, c.LoadExpectationsFromFile(writeConfig(t, "e.yaml", "# nothing yet\n")))
-	require.Empty(t, c.Expectations())
+func Test_LoadExpectationsFromFile_accepted(t *testing.T) {
+	tests := []struct {
+		name, file, content string
+		want                int
+	}{
+		{"empty YAML file", "e.yaml", "", 0},
+		{"comment-only YAML file", "e.yaml", "# nothing yet\n", 0},
+		{"lone YAML document marker", "e.yaml", "---\n", 0},
+		{"YAML marker and comment", "e.yaml", "---\n# nothing yet\n", 0},
+		{"empty YAML array", "e.yaml", "[]\n", 0},
+		{"empty JSON array", "e.json", "[]", 0},
+		{"leading YAML document marker", "e.yaml", "# mocks\n---\n- path: /x\n", 1},
+		{"trailing YAML document marker", "e.yaml", "- path: /x\n---\n", 1},
+		{"trailing YAML marker and comment", "e.yaml", "- path: /x\n---\n# end\n", 1},
+		{"YAML document end marker", "e.yaml", "- path: /x\n...\n", 1},
+		{"empty object in YAML", "e.yaml", "- {}\n", 1},
+		{"empty object in JSON", "e.json", "[{}]", 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := &Config{}
+			require.NoError(t, c.LoadExpectationsFromFile(writeConfig(t, tt.file, tt.content)))
+			require.Len(t, c.Expectations(), tt.want)
+		})
+	}
 }
 
 func Test_LoadExpectationsFromFile_extensionCase(t *testing.T) {
@@ -96,8 +132,10 @@ func Test_LoadExpectationsFromFile_extensionCase(t *testing.T) {
 
 func Test_NewConfig_rejectsMistakesInEnv(t *testing.T) {
 	for want, content := range map[string]string{
-		"body":                 `[{"path":"/x","body":"oops"}]`,
-		"after the JSON array": `[{"path":"/x"}] trailing`,
+		"body":                           `[{"path":"/x","body":"oops"}]`,
+		"after the JSON array":           `[{"path":"/x"}] trailing`,
+		"config is null":                 `null`,
+		"expectation at index 0 is null": `[null]`,
 	} {
 		t.Setenv(expectationsConfig, content)
 		_, err := NewConfig()

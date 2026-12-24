@@ -28,6 +28,8 @@ var (
 	errUnsupportedExtension = errors.New("unsupported extension: use .json, .yaml or .yml")
 	errEmptyJSON            = errors.New("empty JSON: expected an array of expectations")
 	errTrailingData         = errors.New("unexpected data after the JSON array")
+	errNullConfig           = errors.New("the config is null: expected an array of expectations")
+	errExtraDocument        = errors.New("unexpected content after the first YAML document")
 )
 
 type Config struct {
@@ -183,21 +185,51 @@ func readInside(dir, path string) ([]byte, error) {
 	return data, nil
 }
 
-// checkYAML rejects unknown fields and repeated keys. It uses yaml.v3 because the strict mode of yaml.v2 also
+// checkYAML rejects unknown fields, repeated keys, nulls and extra documents. It uses yaml.v3 because the strict mode of yaml.v2 also
 // refuses overriding a merged key; values are still read by yaml.v2, as yaml.v3 reads dates and yes/no differently.
 func checkYAML(data []byte) error {
+	if err := checkYAMLDocuments(data); err != nil {
+		return err
+	}
+
 	dec := yamlv3.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 
-	var discard []models.Expectation
-	if err := dec.Decode(&discard); err != nil && !errors.Is(err, io.EOF) { // EOF: an empty file holds no expectations
+	var decoded []*models.Expectation
+	if err := dec.Decode(&decoded); err != nil && !errors.Is(err, io.EOF) { // EOF: an empty file holds no expectations
 		return fmt.Errorf("decoding YAML: %w", err)
 	}
+	_, err := models.NonNull(decoded)
 
-	return nil
+	return err
 }
 
-// decodeJSON decodes one JSON array of expectations, rejecting unknown fields and anything after it.
+// checkYAMLDocuments rejects a null first document and any content after it; empty documents are fine.
+func checkYAMLDocuments(data []byte) error {
+	dec := yamlv3.NewDecoder(bytes.NewReader(data))
+
+	for first := true; ; first = false {
+		var doc yamlv3.Node
+		if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
+			return nil
+		} else if err != nil {
+			return fmt.Errorf("decoding YAML: %w", err)
+		}
+
+		root := doc.Content[0]
+		isNull := root.ShortTag() == "!!null"
+
+		switch {
+		case isNull && root.Value == "": // an empty document, unlike a written null or ~
+		case !first:
+			return errExtraDocument
+		case isNull:
+			return errNullConfig
+		}
+	}
+}
+
+// decodeJSON decodes one JSON array of expectations, rejecting unknown fields, nulls and anything after it.
 func decodeJSON(data []byte) ([]models.Expectation, error) {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return nil, errEmptyJSON
@@ -206,13 +238,16 @@ func decodeJSON(data []byte) ([]models.Expectation, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 
-	var expectations []models.Expectation
-	if err := dec.Decode(&expectations); err != nil {
+	var decoded []*models.Expectation
+	if err := dec.Decode(&decoded); err != nil {
 		return nil, fmt.Errorf("decoding JSON: %w", err)
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return nil, errTrailingData
 	}
+	if decoded == nil {
+		return nil, errNullConfig
+	}
 
-	return expectations, nil
+	return models.NonNull(decoded)
 }

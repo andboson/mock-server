@@ -427,6 +427,32 @@ func TestServer_UnknownFieldRejected(t *testing.T) {
 	})
 }
 
+func TestServer_NullRejected(t *testing.T) {
+	tests := []struct {
+		name, body, want string
+		send             func(*Server, string) *http.Response
+	}{
+		{"POST null", `null`, "expected a JSON object", postExpectation},
+		{"PUT null entry", `[{"path":"/x"}, null]`, "expectation at index 1 is null", func(srv *Server, body string) *http.Response {
+			w := httptest.NewRecorder()
+			srv.ReplaceExpectationsHandler(w, httptest.NewRequest(http.MethodPut, "/api/expectations", bytes.NewBufferString(body)))
+
+			return w.Result()
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := expectations.NewStore()
+			require.NoError(t, store.AddExpectation(&models.Expectation{Path: new("/old")}))
+			before := store.DumpAvailableExpectations()
+
+			requireBadRequest(t, tt.send(&Server{store: store}, tt.body), tt.want)
+			require.Equal(t, before, store.DumpAvailableExpectations())
+		})
+	}
+}
+
 func TestServer_InvalidRegexRejected(t *testing.T) {
 	tests := []struct {
 		name    string
