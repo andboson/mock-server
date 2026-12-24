@@ -7,7 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `request: "^$"` on an expectation matches an empty body, or a GET without query parameters (it matched nothing before)
+- Record/proxy mode saves JSON request bodies as exact text in `request` instead of `request_json`
+
 ### Fixed
+- A GET with a malformed query such as `?q=100%` is matched on its raw query; the malformed part used to be dropped before matching
+- A proxy recording no longer answers other requests: path, query and body match exactly
+- Gzip responses are recorded decoded, so they survive an export and reload; exchanges that cannot be recorded faithfully (non-GET with a query, GET with a body, request bodies over 1 MiB or not text, non-text or otherwise encoded responses) are forwarded and not saved, with the reason in the log
+- An upstream response starting with `@` could make record/proxy mode read a local file and serve its content
 - Concurrent requests can no longer exceed the `times` cap of an expectation
 
 ## [2.0.0-rc.1] - 2026-12-24

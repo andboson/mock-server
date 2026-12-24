@@ -75,9 +75,9 @@ func TestServer_Proxy_ForwardSaveReplay(t *testing.T) {
 	require.NotNil(t, dump[0].Method)
 	require.Equal(t, "POST", *dump[0].Method)
 	require.NotNil(t, dump[0].Path)
-	require.Equal(t, "/v1/charges", *dump[0].Path)
-	require.NotEmpty(t, dump[0].RequestJSON, "JSON body is saved as request_json")
-	require.Nil(t, dump[0].Request)
+	require.Equal(t, "^/v1/charges$", *dump[0].Path)
+	require.Nil(t, dump[0].RequestJSON)
+	require.Equal(t, `^\{"amount":100\}$`, *dump[0].Request)
 	require.Equal(t, http.StatusCreated, dump[0].StatusCode)
 	require.Equal(t, `{"id":"ch_1"}`, dump[0].MockResponse)
 
@@ -108,7 +108,7 @@ func TestServer_Proxy_ExactBodyMatch(t *testing.T) {
 	require.Len(t, dump, 1)
 	require.Nil(t, dump[0].RequestJSON, "non-JSON body is not saved as request_json")
 	require.NotNil(t, dump[0].Request)
-	require.Equal(t, "raw-body", *dump[0].Request)
+	require.Equal(t, "^raw-body$", *dump[0].Request)
 }
 
 func TestServer_Proxy_HeaderRedaction(t *testing.T) {

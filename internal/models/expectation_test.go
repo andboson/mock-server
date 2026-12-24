@@ -812,3 +812,24 @@ func TestExpectation_NearMiss(t *testing.T) {
 		})
 	}
 }
+
+func Test_Match_emptyBodyPattern(t *testing.T) {
+	tests := []struct {
+		name, pattern, method, body string
+		want                        bool
+	}{
+		{"^$ matches an empty body", "^$", "POST", "", true},
+		{"^$ matches an empty GET query", "^$", "GET", "", true},
+		{"^$ rejects a body", "^$", "POST", "x", false},
+		{"^$ rejects a query", "^$", "GET", "a=1", false},
+		{".* still rejects an empty body", ".*", "POST", "", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := Expectation{Request: new(tt.pattern)}
+			require.NoError(t, e.Compile())
+			require.Equal(t, tt.want, e.Match(tt.method, "/x", tt.body, nil))
+		})
+	}
+}
