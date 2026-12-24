@@ -2,8 +2,11 @@ package server
 
 import (
 	"bytes"
+	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sync/atomic"
 	"testing"
 
@@ -249,4 +252,56 @@ func TestServer_Proxy_MatchedHistoryRecorded(t *testing.T) {
 	count, err := store.MatchedCount(dump[0].ID.String())
 	require.NoError(t, err)
 	require.Equal(t, 1, count)
+}
+
+func TestServer_Proxy_PartialAndNotModifiedNotSaved(t *testing.T) {
+	for _, tc := range []struct {
+		header, value string
+		status        int
+		body          string
+	}{
+		{"Range", "bytes=0-3", http.StatusPartialContent, "full"},
+		{"If-None-Match", `"v1"`, http.StatusNotModified, ""},
+	} {
+		t.Run(tc.header, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get(tc.header) == tc.value {
+					w.WriteHeader(tc.status)
+					_, _ = w.Write([]byte(tc.body))
+					return
+				}
+				_, _ = w.Write([]byte("full response"))
+			}))
+			defer upstream.Close()
+
+			srv, store := newProxyTestServer(t, upstream.URL)
+			var logs bytes.Buffer
+			log.SetOutput(&logs)
+			t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+			w := doWithHeaders(t, srv, http.MethodGet, "/file", "", map[string]string{tc.header: tc.value})
+			require.Equal(t, tc.status, w.Code)
+			require.Equal(t, tc.body, w.Body.String())
+			require.Empty(t, store.DumpAvailableExpectations())
+			require.Contains(t, logs.String(), fmt.Sprintf("not saved: not recordable: a %d response", tc.status))
+
+			w = do(srv, http.MethodGet, "/file", "")
+			require.Equal(t, http.StatusOK, w.Code)
+			require.Equal(t, "full response", w.Body.String())
+		})
+	}
+}
+
+func TestServer_Proxy_ErrorStatusIsStillSaved(t *testing.T) {
+	upstream := httptest.NewServer(http.NotFoundHandler())
+	defer upstream.Close()
+
+	srv, store := newProxyTestServer(t, upstream.URL)
+
+	w := do(srv, http.MethodGet, "/missing", "")
+	require.Equal(t, http.StatusNotFound, w.Code)
+
+	saved := store.DumpAvailableExpectations()
+	require.Len(t, saved, 1)
+	require.Equal(t, http.StatusNotFound, saved[0].StatusCode)
 }

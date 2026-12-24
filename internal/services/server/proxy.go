@@ -203,6 +203,9 @@ func savedHeaders(h http.Header) map[string]string {
 // newRecording builds the expectation that answers exactly the request r with the upstream response.
 // It refuses what an expectation cannot tell apart or store, because a wrong replay is worse than none.
 func newRecording(r *http.Request, body []byte, matchInput string, resp *http.Response, data []byte) (*models.Expectation, error) {
+	if resp.StatusCode == http.StatusPartialContent || resp.StatusCode == http.StatusNotModified {
+		return nil, fmt.Errorf("%w: a %d response depends on request headers, which cannot be matched", errNotRecordable, resp.StatusCode)
+	}
 	if r.Method != http.MethodGet && r.URL.RawQuery != "" {
 		return nil, fmt.Errorf("%w: the query of a non-GET request cannot be matched", errNotRecordable)
 	}
