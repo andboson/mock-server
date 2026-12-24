@@ -73,7 +73,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** the Go module path is now `github.com/andboson/mock-server` (it was `andboson/mock-server`, which `go get` cannot fetch); import the client from `github.com/andboson/mock-server/pkg/client`
 - Mock request bodies over 10 MiB are rejected with `413`
 - Connections time out after 10 s without complete request headers and after 120 s idle
-- Built with Go 1.27.3; the Docker image is based on distroless instead of minideb
+- Requires Go 1.27.3 (it was 1.25.5); the Docker image is based on distroless instead of minideb
 
 ### Fixed
 - The REST API rejects `@file` mock responses, which let a caller read any file the server could; re-saving an unchanged file-backed expectation still works
