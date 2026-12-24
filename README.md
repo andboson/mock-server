@@ -76,7 +76,7 @@ Some exchanges are never saved, and the log says why: a non-GET request with a q
 
 `/api/` management paths are never proxied; if the upstream is unreachable, the client gets `502` and nothing is saved.
 
-Redaction applies **only to saved expectations**: `Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization` and `X-Api-Key` response headers are stored as `[REDACTED]`, and hop-by-hop headers plus `Content-Length` are dropped. The live response is returned unmodified, and request bodies (which may carry secrets) are stored in full.
+Redaction applies **only to saved expectations**: `Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization` and `X-Api-Key` response headers are stored as `[REDACTED]`, and hop-by-hop headers plus `Content-Length` are dropped. The live response is returned unmodified, and request paths, `GET` queries, request bodies, response bodies and all other response headers, which may carry secrets, are stored in full.
 
 #### Example `expectations.yaml`
 
@@ -286,7 +286,7 @@ Webhooks, queues and background jobs call the upstream after the triggering acti
 
 If the wait ends without reaching `count` (deadline or server shutdown) the response is `200` with the usual body plus `"timed_out": true` and the header `X-Mock-Server: timed-out`. `matched` keeps meaning `matched_count > 0`, so check `timed_out`, not `matched`, to know whether the wait succeeded. At most 64 waits block at once; the next request that would block gets `503`. A shorter `http.Client.Timeout` (or the Go client's `timeout` argument) cuts the wait off earlier.
 
-`GET /api/history?since=<RFC3339>&wait=10s` waits for the other shape of asynchronous call: a request that arrived without - or against - any expectation, so there is no expectation ID to wait on. It blocks until a request recorded strictly after `since` is in the history (no `since`: strictly after the wait itself was received) and answers with the matching entries and no header. When the window elapses it answers `200` with the header `X-Mock-Server: timed-out` and the entries recorded so far - an empty array then **confirms the absence** of any request in the window, which is how "this call must not happen" becomes testable without a `sleep`. `wait` follows the same rules: a Go duration, at most 60s, malformed or non-positive values rejected with `400`, the same shared cap of 64 concurrent waiters (`503`), and a disconnect or server shutdown releases the wait.
+`GET /api/history?since=<RFC3339>&wait=10s` waits for the other shape of asynchronous call: a request that arrived without - or against - any expectation, so there is no expectation ID to wait on. It blocks until a request recorded strictly after `since` is in the history (no `since`: strictly after the wait itself was received) and answers with the matching entries and no header. When the window elapses it answers `200` with the header `X-Mock-Server: timed-out` and the entries recorded so far - an empty array then **confirms the absence** of any request in the window, which is how "this call must not happen" becomes testable without a `sleep`. The history leaves out some requests, such as unmatched ones under `/api/`, so an empty array says nothing about those (see [what the history leaves out](docs/agent-scenarios.md#what-the-history-leaves-out)). `wait` follows the same rules: a Go duration, at most 60s, malformed or non-positive values rejected with `400`, the same shared cap of 64 concurrent waiters (`503`), and a disconnect or server shutdown releases the wait.
 
 ```bash
 # wait up to 10s for a webhook after triggering the flow; exit 1 if none comes
@@ -446,6 +446,6 @@ if res.TimedOut {
 }
 ```
 
-A timeout is not an error: check `res.TimedOut`. An empty `res.Entries` with `TimedOut` set is the confirmed absence of a request. A shorter `http.Client.Timeout` cuts the wait off earlier.
+A timeout is not an error: check `res.TimedOut`. An empty `res.Entries` with `TimedOut` set is the confirmed absence of a request the history records. A shorter `http.Client.Timeout` cuts the wait off earlier.
 
 
