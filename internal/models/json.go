@@ -94,7 +94,7 @@ func decodeJSONValue(r io.Reader) (any, error) {
 		return nil, err
 	}
 
-	if dec.More() {
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return nil, errors.New("trailing data after JSON value")
 	}
 

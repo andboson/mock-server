@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- `request_json` no longer matches a body with a stray `]` or `}` after its JSON value, such as `{"a":1}]`
 - `GET /api/history?since=`, with or without `wait`, no longer returns entries dated at or before `since`. In record/proxy mode a slow request is recorded after later ones and could be returned. The order of the list is unchanged
 - `request_json: null` in a YAML expectations file matches only a `null` body, as in JSON; `null`, `~` and an empty `request_json:` were ignored. A file that loaded before may now match differently: such an expectation no longer accepts any body, and the server no longer starts when it also has `request`. To keep accepting any body, leave `request_json` out
 - The values of a repeated `GET` query parameter are compared one by one. They were joined first, so `request: "a=1&a=23"` also answered `?a=12&a=3`
