@@ -42,9 +42,25 @@ type Server struct {
 	routes []string // mux patterns registered by NewServer, in order (#51)
 }
 
+// recordingMux records every registered pattern, which http.ServeMux does not
+// expose, so that no registration can slip past the contract test.
+type recordingMux struct {
+	*http.ServeMux
+	patterns []string
+}
+
+func (m *recordingMux) Handle(pattern string, h http.Handler) {
+	m.patterns = append(m.patterns, pattern)
+	m.ServeMux.Handle(pattern, h)
+}
+
+func (m *recordingMux) HandleFunc(pattern string, h func(http.ResponseWriter, *http.Request)) {
+	m.Handle(pattern, http.HandlerFunc(h))
+}
+
 // NewServer returns instance of a service and sets up a Server
 func NewServer(addr string, tpls *templates.Templates, store *expectations.Store) *Server {
-	mux := http.NewServeMux()
+	mux := &recordingMux{ServeMux: http.NewServeMux()}
 
 	if addr == "" {
 		addr = DefaultServerAddr
@@ -62,24 +78,21 @@ func NewServer(addr string, tpls *templates.Templates, store *expectations.Store
 	}
 	s.server.Handler = s.withCORS(mux)
 
-	handle := func(pattern string, h http.HandlerFunc) {
-		mux.HandleFunc(pattern, h)
-		s.routes = append(s.routes, pattern)
-	}
-	handle("POST /api/expectation", s.AddExpectationHandler)
-	handle("GET /api/expectation/{id}", s.CheckExpectationHandler)
-	handle("PUT /api/expectation/{id}", s.UpdateExpectationHandler)
-	handle("PATCH /api/expectation/{id}", s.PatchExpectationHandler)
-	handle("DELETE /api/expectation/{id}", s.RemoveExpectationHandler)
-	handle("GET /api/expectations", s.GetAllExpectationsHandler)
-	handle("DELETE /api/expectations", s.ClearExpectationsHandler)
-	handle("PUT /api/expectations", s.ReplaceExpectationsHandler)
-	handle("GET /api/history", s.GetHistoryHandler)
-	handle("DELETE /api/history", s.ClearHistoryHandler)
-	handle("GET /expectations-ui", s.ExpectationsUIHandler)
-	handle("GET /openapi.yaml", s.OpenAPISpecHandler)
-	handle("/healthz", s.HealthzHandler)
+	mux.HandleFunc("POST /api/expectation", s.AddExpectationHandler)
+	mux.HandleFunc("GET /api/expectation/{id}", s.CheckExpectationHandler)
+	mux.HandleFunc("PUT /api/expectation/{id}", s.UpdateExpectationHandler)
+	mux.HandleFunc("PATCH /api/expectation/{id}", s.PatchExpectationHandler)
+	mux.HandleFunc("DELETE /api/expectation/{id}", s.RemoveExpectationHandler)
+	mux.HandleFunc("GET /api/expectations", s.GetAllExpectationsHandler)
+	mux.HandleFunc("DELETE /api/expectations", s.ClearExpectationsHandler)
+	mux.HandleFunc("PUT /api/expectations", s.ReplaceExpectationsHandler)
+	mux.HandleFunc("GET /api/history", s.GetHistoryHandler)
+	mux.HandleFunc("DELETE /api/history", s.ClearHistoryHandler)
+	mux.HandleFunc("GET /expectations-ui", s.ExpectationsUIHandler)
+	mux.HandleFunc("GET /openapi.yaml", s.OpenAPISpecHandler)
+	mux.HandleFunc("/healthz", s.HealthzHandler)
 	mux.Handle("/", s.createHTTPHandler())
+	s.routes = mux.patterns
 
 	return s
 }
@@ -143,8 +156,7 @@ func (s *Server) withCORS(next http.Handler) http.Handler {
 }
 
 // RegisteredRoutes returns the mux patterns NewServer registered, in order.
-// The "/" catch-all mock route is not included. Used by the contract test to
-// check routes against openapi.yaml (#51).
+// Used by the contract test to check routes against openapi.yaml (#51).
 func (s *Server) RegisteredRoutes() []string {
 	return slices.Clone(s.routes)
 }

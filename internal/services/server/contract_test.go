@@ -21,6 +21,7 @@ var nonAPIRoutes = map[string]bool{
 	"/healthz":             true, // liveness probe
 	"GET /openapi.yaml":    true, // serves the spec itself
 	"GET /expectations-ui": true, // management UI
+	"/":                    true, // mock catch-all
 }
 
 var httpVerbs = map[string]bool{
@@ -49,7 +50,7 @@ func specOps(t *testing.T) map[string]bool {
 	ops := map[string]bool{}
 	for path, item := range doc.Paths {
 		for key := range item {
-			require.Truef(t, httpVerbs[key] || pathItemKeys[key],
+			require.Truef(t, httpVerbs[key] || pathItemKeys[key] || strings.HasPrefix(key, "x-"),
 				"openapi.yaml path %s: %q is not an HTTP method or path-level key", path, key)
 			if httpVerbs[key] {
 				ops[strings.ToUpper(key)+" "+path] = true
@@ -106,8 +107,8 @@ var clientOps = map[string]string{
 }
 
 // TestContract_ClientCoversSpec fails when openapi.yaml describes an operation
-// no public client method calls, or a client method calls an operation the
-// spec does not describe.
+// clientOps gives no method for, or clientOps and the public client methods
+// disagree. It checks names only, not the request a method sends.
 func TestContract_ClientCoversSpec(t *testing.T) {
 	spec := specOps(t)
 
