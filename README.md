@@ -306,6 +306,8 @@ An agent pointed only at a running server URL can discover and drive the whole A
 - `GET /healthz` returns `200` while the server is serving - use it to wait for startup; probe traffic is kept out of the history (see [Endpoints](#endpoints)).
 - `GET /api/expectations` lists the registered expectations.
 
+For concrete situations with commands to copy (retries, timeouts, webhooks, recording, streaming, parallel agents), see [Scenarios for AI agents](docs/agent-scenarios.md).
+
 Field-name cheat sheet (the fields agents get wrong):
 
 | Field | Meaning |
