@@ -32,7 +32,7 @@ Checks that read `/api/history` can't notice these requests:
 - Requests with a body over 10 MiB. The app gets a `413`.
 - All but the newest 1000 requests. Start the server with `-e HISTORY_LIMIT=0` to keep all.
 
-If the app may call paths under `/api/`, add this before any other expectation. It answers what the others don't, so those calls show up under its name:
+If the app may call paths under `/api/`, add this before any other expectation, and again after each reset. It answers the requests from the first bullet, so the history shows them as matched, under its name:
 
 ```bash
 curl -sf -X POST http://localhost:8081/api/expectation -d '{
@@ -178,13 +178,18 @@ docker run -d --rm --name mock-record -p 127.0.0.1:8082:8081 \
   -e HISTORY_LIMIT=0 -e PROXY_TARGET=$UPSTREAM andboson/mock-server:2.0.0-rc.2
 curl -sf --retry 10 --retry-delay 1 --retry-all-errors $REC/healthz
 
+# makes calls to /api/ paths, which are never forwarded, visible in both histories
+curl -sf -X POST $REC/api/expectation -d '{
+  "name": "unexpected-api-call", "path": "^/api/", "status": 404}'
+
 curl -s "$REC/v1/plans?limit=2"  # app
 
-curl -sf $REC/api/history | jq -c '.[] | select(.matched == false) | {method, path, query}'
+curl -sf $REC/api/history \
+  | jq -c '.[] | select(.matched == false or .expectation_name == "unexpected-api-call") | {method, path, query}'
 curl -sf $REC/api/expectations | jq -c '.[] | {id, method, path, request, status}'
 ```
 
-The first list shows requests that were not recorded; `docker logs mock-record` says why. It says nothing if the request to the upstream failed: then the app got a `502` with the text `proxy upstream error`, so check `PROXY_TARGET`. The second list shows the recordings. Error answers such as `401` or `500` are recorded too: delete the ones you don't want with `DELETE /api/expectation/{id}` and repeat the request. Then read the limits below, export, stop recording and replay without the upstream:
+The first list shows requests that were not recorded. For paths under `/api/`, see the limits below. For the others, `docker logs mock-record` says why, unless the request to the upstream failed: then the app got a `502` with the text `proxy upstream error`, so check `PROXY_TARGET`. The second list shows the recordings, after the expectation for `/api/`. Error answers such as `401` or `500` are recorded too: delete the ones you don't want with `DELETE /api/expectation/{id}` and repeat the request. Then export, stop recording and replay without the upstream:
 
 ```bash
 curl -sf http://localhost:8082/api/expectations > recorded.json
@@ -198,15 +203,16 @@ curl -sf --retry 10 --retry-delay 1 --retry-all-errors http://localhost:8083/hea
 
 curl -s "http://localhost:8083/v1/plans?limit=2"  # app
 
-curl -sf http://localhost:8083/api/history | jq -e 'length > 0 and all(.matched)'
+curl -sf http://localhost:8083/api/history | jq -e \
+  'length > 0 and all(.matched and .expectation_name != "unexpected-api-call")'
 docker stop mock-replay
 ```
 
-**It worked when** the app behaves as it did while recording and the check prints `true`: every request in the history was answered from the file. The check can't notice requests the history [leaves out](#what-the-history-leaves-out), requests sent straight to the real API, or requests that differ from the recorded one in a way the server ignores. If the container stops at once, check that `recorded.json` is readable for other users, because the server doesn't run as root.
+**It worked when** the app behaves as it did while recording and the check prints `true`: every request in the history was answered by a recording. The check can't notice requests the history [leaves out](#what-the-history-leaves-out), requests sent straight to the real API, or requests that differ from the recorded one in a way the server ignores. If the container stops at once, check that `recorded.json` is readable for other users, because the server doesn't run as root.
 
 Know the limits:
 
-- **Links to the real API:** URLs in `Location` headers and response bodies are saved unchanged. An app that follows an absolute one leaves the mock server and calls the real API, also in replay. Replace such URLs in the `headers` and `mock` values of `recorded.json` with the replay server's URL, or block the app's access to the real API while it replays, so that such a call fails.
+- **Links to the real API:** URLs in `Location` headers and response bodies are saved unchanged. An app that follows an absolute one leaves the mock server and calls the real API, also in replay. Before the export, send the linked requests through the recording server too. Then replace such URLs in the `headers` and `mock` values of `recorded.json` with the replay server's URL. To find links you missed, block the app's access to the real API while it replays, so that following one fails.
 - **Redacted headers:** they are replayed as the text `[REDACTED]`. If the app needs one, such as a session cookie in `Set-Cookie`, put a fake value in `recorded.json`.
 - **What must match:** the method, the path and the body, or for `GET` the query, with its parameters in any order. The query of a non-`GET` request and the body of a `GET` are ignored: a recorded `POST /v1/orders` also answers `POST /v1/orders?dry_run=1` with the same body, in replay and while recording. Look in the history for a non-`GET` entry with a `query` or a `GET` entry with a `body`. Such requests are never recorded themselves.
 - Request headers are ignored too, so two users with different tokens get the same answer.
