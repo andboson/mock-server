@@ -17,6 +17,9 @@ import (
 // MaxDelayMS caps DelayMS: the server deliberately has no WriteTimeout.
 const MaxDelayMS = 60000
 
+// emptyPattern is the only Request pattern that matches an empty body or GET query.
+const emptyPattern = "^$"
+
 // Expectation represents a mock rule containing request matching criteria and the expected response.
 type Expectation struct {
 	ID           uuid.UUID `json:"id" yaml:"id,omitempty"`
@@ -363,8 +366,8 @@ func (e *Expectation) matchRequestBody(method, body string) bool {
 		return true
 	}
 
-	if body == "" && *e.Request != "" {
-		return false
+	if body == "" || *e.Request == emptyPattern {
+		return body == "" && *e.Request == emptyPattern
 	}
 
 	if *e.Request == body {
@@ -373,17 +376,9 @@ func (e *Expectation) matchRequestBody(method, body string) bool {
 
 	// For GET requests, we can treat the body as a query string and compare key-value pairs regardless of order
 	if method == http.MethodGet {
-		reqQuery, err := url.ParseQuery(body)
-		if err != nil {
-			return false
-		}
-
-		expectedQuery, err := url.ParseQuery(*e.Request)
-		if err != nil {
-			return false
-		}
-
-		if compareQueries(reqQuery, expectedQuery) {
+		reqQuery, reqErr := url.ParseQuery(body)
+		expectedQuery, expErr := url.ParseQuery(*e.Request)
+		if reqErr == nil && expErr == nil && compareQueries(reqQuery, expectedQuery) {
 			return true
 		}
 	}

@@ -770,3 +770,28 @@ func TestExpectation_NearMiss(t *testing.T) {
 		})
 	}
 }
+
+func Test_Match_requestPatternEdges(t *testing.T) {
+	tests := []struct {
+		name, pattern, method, body string
+		want                        bool
+	}{
+		{"^$ matches an empty body", "^$", "POST", "", true},
+		{"^$ matches an empty GET query", "^$", "GET", "", true},
+		{"^$ rejects a body", "^$", "POST", "x", false},
+		{"^$ rejects its own text", "^$", "POST", "^$", false},
+		{"^$ rejects a query", "^$", "GET", "a=1", false},
+		{".* still rejects an empty body", ".*", "POST", "", false},
+		{"a malformed query pattern is not compared by its valid part", "a=1&b=%zz", "GET", "a=1", false},
+		{"a malformed query is not compared by its valid part", "b=2&a=1", "GET", "a=1&b=2&c=%zz", false},
+		{"a malformed query pattern is a regex", "^a=[0-9]+;?$", "GET", "a=12", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := Expectation{Request: new(tt.pattern)}
+			require.NoError(t, e.Compile())
+			require.Equal(t, tt.want, e.Match(tt.method, "/x", tt.body, nil))
+		})
+	}
+}

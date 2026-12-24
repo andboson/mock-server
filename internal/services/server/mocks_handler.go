@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -46,7 +47,11 @@ func (h *Server) ServeMocks(w http.ResponseWriter, r *http.Request) {
 	bodyStr := string(bodyBytes)
 
 	if r.Method == http.MethodGet {
-		bodyStr = r.URL.Query().Encode()
+		query, err := url.ParseQuery(r.URL.RawQuery)
+		bodyStr = query.Encode()
+		if err != nil {
+			bodyStr = r.URL.RawQuery // Encode would drop the malformed part and match a different query
+		}
 	}
 
 	// Create history item

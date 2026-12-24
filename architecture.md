@@ -50,7 +50,7 @@ The catch-all serves the dashboard only when `RequestURI == "/"` exactly and met
 ## Mock request lifecycle (`mocks_handler.go`)
 
 1. Body capped at 10 MiB (`MaxBytesReader`) -> 413. This cap applies to the mock path only; API JSON bodies are unbounded.
-2. Match input: for **GET** the "body" is `r.URL.Query().Encode()` (sorted, encoded); otherwise the raw body.
+2. Match input: for **GET** the "body" is `r.URL.Query().Encode()` (sorted, encoded), or `r.URL.RawQuery` when the query is malformed; otherwise the raw body.
 3. A `HistoryItem` is built (`httputil.DumpRequest` + generated cURL via `http2curl`), to be stored whether or not the request matches.
 4. `store.Match(...)` under the write lock: **the newest matching expectation wins** (config-loaded ones count in load order, so API-added ones beat them; an update keeps its position); no specificity ranking.
 5. On a match, the same `store.Match` call increments `MatchedCount` and appends the history item, so concurrent requests cannot exceed `times`.
@@ -60,7 +60,7 @@ The catch-all serves the dashboard only when `RequestURI == "/"` exactly and met
 
 - **Method**: case-insensitive; nil / `""` / `*` = any.
 - **Path**: nil / `""` / `*` = any; otherwise exact string equality **or** an **unanchored** regex (`MatchString`). Users must write `^...$` themselves.
-- **Request** (body or GET query): nil / `""` / `*` = any. A non-empty pattern never matches an empty body. Otherwise: exact equality, then (GET only) order-insensitive query comparison, then regex.
+- **Request** (body or GET query): nil / `""` / `*` = any. Only the pattern `^$` matches an empty body or query, and it matches nothing else. Otherwise: exact equality, then (GET only, when both sides parse as a query) order-insensitive query comparison, then regex.
 - Regexes are compiled once in `Compile()` (called by the store on add/update) and held in unexported fields.
 
 ## Data model

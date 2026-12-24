@@ -10,11 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **Breaking:** the server no longer starts when `EXPECTATIONS_FILE` or `EXPECTATIONS_CONFIG_JSON` has an unknown field, a YAML file repeats a key, or the file extension is not `.json`, `.yaml` or `.yml` (any letter case); these mistakes were silently ignored
 - **Breaking:** `@` mock files load only from inside the folder of `EXPECTATIONS_FILE` (the working directory when only `EXPECTATIONS_CONFIG_JSON` is set); the server no longer starts when one is outside it, also through `..` or a symlink. Set the new `MOCK_FILES_DIR` to use another folder
-- Record/proxy mode does not save an upstream response starting with `@`; it used to read the local file the text named
 - `@` files are read once, at startup: re-saving a file-backed expectation through the API keeps its content instead of reading the file again
 - **Breaking:** an `id` in a YAML expectations file is no longer ignored, as in JSON: it must be a UUID, it is kept, and an expectation repeating an earlier `id` replaces that one
+- `request: "^$"` on an expectation matches an empty body, or a GET without query parameters (it matched nothing before)
+- A GET expectation whose `request` is not a valid query, such as `^a=[0-9]+;?$`, is matched as a regex (it matched only identical text before)
+- Record/proxy mode saves JSON request bodies as exact text in `request` instead of `request_json`
 
 ### Fixed
+- A GET with a malformed query such as `?q=100%` is matched on its raw query; the malformed part used to be dropped before matching
+- A proxy recording no longer answers other requests: path, query and body match exactly
+- Gzip responses are recorded decoded, so they survive an export and reload; exchanges that cannot be recorded faithfully (non-GET with a query, GET with a body, request bodies over 1 MiB or not text, responses with a non-text body or header, or another encoding) are forwarded and not saved, with the reason in the log
+- An upstream response starting with `@` could make record/proxy mode read a local file and serve its content; such a response is no longer saved
 - Concurrent requests can no longer exceed the `times` cap of an expectation
 
 ## [2.0.0-rc.1] - 2026-12-24

@@ -2,18 +2,28 @@ package server
 
 import (
 	"bytes"
-	"encoding/json"
+	"compress/gzip"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"net/textproto"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/andboson/mock-server/v2/internal/models"
 )
+
+// maxRecordedBodyBytes caps the request body of a recording.
+// ponytail: a regex takes about 45 times the memory of the body it matches; compare text directly if larger bodies matter.
+const maxRecordedBodyBytes = 1 << 20
+
+// errNotRecordable marks a forwarded exchange that cannot be saved as an expectation.
+var errNotRecordable = errors.New("not recordable")
 
 // redactedHeaders are stored as [REDACTED] in saved expectations, compared
 // case-insensitively.
@@ -112,43 +122,20 @@ func (s *Server) serveProxy(w http.ResponseWriter, r *http.Request, bodyBytes []
 	}
 	w.WriteHeader(resp.StatusCode)
 
+	_, _ = w.Write(data)
 	if len(data) > maxRequestBodyBytes {
-		// Streamed beyond the cap: returned as-is, not saved; history stays unmatched.
-		_, _ = w.Write(data)
 		_, _ = io.Copy(w, resp.Body)
-		if item != nil {
-			s.store.AddHistory(*item)
-		}
+		s.notSaved(r, item, fmt.Errorf("%w: response body over %d bytes", errNotRecordable, maxRequestBodyBytes))
 
 		return
 	}
-	_, _ = w.Write(data)
 
-	exp := &models.Expectation{
-		StatusCode:   resp.StatusCode,
-		MockResponse: string(data),
-	}
-	method := r.Method
-	exp.Method = &method
-	path := r.URL.Path
-	exp.Path = &path
-	if json.Valid([]byte(bodyStr)) {
-		exp.RequestJSON = models.JSONMessage(bodyStr)
-	} else {
-		exp.Request = &bodyStr
-	}
-	exp.ResponseHeaders = savedHeaders(resp.Header)
-
-	if strings.HasPrefix(exp.MockResponse, "@") {
-		err = errAtResponse
-	} else {
+	exp, err := newRecording(r, bodyBytes, bodyStr, resp, data)
+	if err == nil {
 		err = s.store.AddExpectation(exp)
 	}
 	if err != nil {
-		log.Printf("proxy: saving recorded expectation failed: %v", err)
-		if item != nil {
-			s.store.AddHistory(*item)
-		}
+		s.notSaved(r, item, err)
 
 		return
 	}
@@ -161,6 +148,14 @@ func (s *Server) serveProxy(w http.ResponseWriter, r *http.Request, bodyBytes []
 	s.store.RecordMatch(exp, item)
 }
 
+// notSaved logs why a forwarded response was not recorded and keeps its history entry unmatched.
+func (s *Server) notSaved(r *http.Request, item *models.HistoryItem, reason error) {
+	log.Printf("proxy: response to %s %q not saved: %v", r.Method, r.URL.Path, reason)
+	if item != nil {
+		s.store.AddHistory(*item)
+	}
+}
+
 // proxyFailed answers 502 and records the history entry as unmatched.
 func (s *Server) proxyFailed(w http.ResponseWriter, item *models.HistoryItem) {
 	if item != nil {
@@ -168,9 +163,6 @@ func (s *Server) proxyFailed(w http.ResponseWriter, item *models.HistoryItem) {
 	}
 	http.Error(w, "mock-server: proxy upstream error", http.StatusBadGateway)
 }
-
-// errAtResponse marks a response that an exported config would read as a file path.
-var errAtResponse = errors.New(`response body starts with "@"`)
 
 // savedHeaders maps upstream response headers for storage: hop-by-hop headers
 // and Content-Length are dropped, redacted names become [REDACTED].
@@ -193,4 +185,82 @@ func savedHeaders(h http.Header) map[string]string {
 	}
 
 	return out
+}
+
+// newRecording builds the expectation that answers exactly the request r with the upstream response.
+// It refuses what an expectation cannot tell apart or store, because a wrong replay is worse than none.
+func newRecording(r *http.Request, body []byte, matchInput string, resp *http.Response, data []byte) (*models.Expectation, error) {
+	if r.Method != http.MethodGet && r.URL.RawQuery != "" {
+		return nil, fmt.Errorf("%w: the query of a non-GET request cannot be matched", errNotRecordable)
+	}
+	if r.Method == http.MethodGet && len(body) > 0 {
+		return nil, fmt.Errorf("%w: the body of a GET request cannot be matched", errNotRecordable)
+	}
+
+	// RuneError also finds invalid bytes; a regex cannot tell those from a real U+FFFD.
+	if strings.ContainsRune(matchInput, utf8.RuneError) || strings.ContainsRune(r.URL.Path, utf8.RuneError) {
+		return nil, fmt.Errorf("%w: the request path, query or body is not text", errNotRecordable)
+	}
+	if len(body) > maxRecordedBodyBytes {
+		return nil, fmt.Errorf("%w: request body over %d bytes", errNotRecordable, maxRecordedBodyBytes)
+	}
+
+	headers := savedHeaders(resp.Header)
+	for name, value := range headers {
+		if !utf8.ValidString(value) {
+			return nil, fmt.Errorf("%w: response header %s is not text", errNotRecordable, name)
+		}
+	}
+	mock, err := decodeBody(resp.Header.Get("Content-Encoding"), data)
+	if err != nil {
+		return nil, err
+	}
+	delete(headers, "Content-Encoding")
+
+	return &models.Expectation{
+		Method:          new(r.Method),
+		Path:            new(exactPattern(r.URL.Path)),
+		Request:         new(exactPattern(matchInput)),
+		StatusCode:      resp.StatusCode,
+		ResponseHeaders: headers,
+		MockResponse:    mock,
+	}, nil
+}
+
+// exactPattern returns a regex that matches only s; for an empty s that is "^$".
+func exactPattern(s string) string {
+	return "^" + regexp.QuoteMeta(s) + "$"
+}
+
+// decodeBody returns the response body as text that survives a JSON export.
+func decodeBody(encoding string, data []byte) (string, error) {
+	switch strings.ToLower(encoding) {
+	case "", "identity":
+	case "gzip":
+		if len(data) == 0 {
+			break // e.g. a HEAD response
+		}
+		zr, err := gzip.NewReader(bytes.NewReader(data))
+		if err != nil {
+			return "", fmt.Errorf("%w: decoding gzip: %w", errNotRecordable, err)
+		}
+		if data, err = io.ReadAll(io.LimitReader(zr, maxRequestBodyBytes+1)); err != nil {
+			return "", fmt.Errorf("%w: decoding gzip: %w", errNotRecordable, err)
+		}
+		if len(data) > maxRequestBodyBytes {
+			return "", fmt.Errorf("%w: decoded body over %d bytes", errNotRecordable, maxRequestBodyBytes)
+		}
+	default:
+		return "", fmt.Errorf("%w: unsupported Content-Encoding %q", errNotRecordable, encoding)
+	}
+
+	if !utf8.Valid(data) {
+		return "", fmt.Errorf("%w: the body is not text", errNotRecordable)
+	}
+	// An exported config would read a leading "@" as a file path.
+	if bytes.HasPrefix(data, []byte("@")) {
+		return "", fmt.Errorf("%w: the body starts with \"@\"", errNotRecordable)
+	}
+
+	return string(data), nil
 }
