@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/andboson/mock-server/v2/internal/models"
@@ -778,5 +779,21 @@ func TestStore_PatchExpectation_MergesSuppliedFields(t *testing.T) {
 	t.Run("Missing expectation", func(t *testing.T) {
 		s := NewStore()
 		require.ErrorIs(t, s.PatchExpectation("missing", &models.ExpectationPatch{}), ErrExpectationNotFound)
+	})
+}
+
+func TestStore_WaitForHistoryStaysBlockedOnOldEntry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		since := time.Now()
+		s := NewStore()
+		go func() {
+			time.Sleep(time.Millisecond)
+			s.AddHistory(models.HistoryItem{Date: since.Add(-time.Second)})
+		}()
+
+		items, arrived, err := s.WaitForHistory(t.Context(), since, time.Second, nil)
+		require.NoError(t, err)
+		require.False(t, arrived)
+		require.Empty(t, items)
 	})
 }
