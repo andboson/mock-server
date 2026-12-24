@@ -188,11 +188,11 @@ type headerRule struct {
 	regex   *regexp.Regexp // "re:" rule: a value must match this
 }
 
-// UnmarshalYAML keeps request_json: null as the value it is in a JSON file. yaml.v2 takes
-// most spellings of null for a missing value and skips JSONMessage's own unmarshalers.
+// UnmarshalYAML keeps request_json: null as a value, which yaml.v2 would otherwise read as a missing key.
 func (e *Expectation) UnmarshalYAML(unmarshal func(any) error) error {
-	type expectation Expectation // has no UnmarshalYAML, so this does not recurse
-	if err := unmarshal((*expectation)(e)); err != nil {
+	type fields = Expectation
+	type Expectation fields // no UnmarshalYAML, so no recursion; the name shows in yaml errors
+	if err := unmarshal((*Expectation)(e)); err != nil {
 		return err
 	}
 
