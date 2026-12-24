@@ -244,8 +244,7 @@ func newRecording(r *http.Request, body []byte, matchInput string, resp *http.Re
 	}, nil
 }
 
-// sentPath returns the path as the client wrote it, percent-encoding only what a URL cannot carry.
-// URL.EscapedPath alone would instead re-escape the whole decoded path, turning %2F into "/".
+// sentPath returns the client's path as written; URL.EscapedPath would turn %2F into "/" for some paths.
 func sentPath(u *url.URL) string {
 	// RawPath is empty when the default encoding of Path is what the client wrote.
 	return invalidPathChars.ReplaceAllStringFunc(cmp.Or(u.RawPath, u.EscapedPath()), url.PathEscape)
