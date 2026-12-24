@@ -69,7 +69,7 @@ A request no expectation matches gets `404` with the header `X-Mock-Server: unma
 
 With `PROXY_TARGET` set, a request that no expectation matches is forwarded to that single upstream (method, path, query, headers, body) and the response is returned to the client as-is (redirects are not followed). The recorded response is saved as a new expectation that matches exactly that request: same method, path and body (JSON bodies as exact text), or for GET the same query in any parameter order. Repeating the request receives the recorded response instead of hitting the upstream again. Gzip responses are saved decoded.
 
-Some exchanges are never saved, and the log says why: a non-GET request with a query string, a GET with a body, a request body that is over 1 MiB or not text, and a response that is over 10 MiB, is not text (images, for example), uses a `Content-Encoding` other than gzip, or starts with `@`. They are forwarded each time, with one exception: matching ignores the query of a non-GET request and the body of a GET, so a recording of the same request without one still answers.
+Some exchanges are never saved, and the log says why: a non-GET request with a query string, a GET with a body, a request body that is over 1 MiB or not text, and a response that is over 10 MiB, is not text (images, for example), has a header that is not text, uses a `Content-Encoding` other than gzip, or starts with `@`. They are forwarded each time, with one exception: matching ignores the query of a non-GET request and the body of a GET, so a recording of the same request without one still answers.
 
 `/api/` management paths are never proxied; if the upstream is unreachable, the client gets `502` and nothing is saved.
 
