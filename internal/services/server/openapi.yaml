@@ -5,7 +5,7 @@ info:
   description: |
     API for managing mock expectations.
 
-    A request to any other path that no expectation matches gets `404` with the header
+    Without `PROXY_TARGET`, a request to any other path that no expectation matches gets `404` with the header
     `X-Mock-Server: unmatched` and a plain-text body naming the method and path, followed by up to 5
     near misses (expectations whose method and path match but whose body or headers do not) listed by `id`, with the expectation's `name` when it has one.
     The expectation's regex is never shown.
@@ -319,9 +319,6 @@ components:
     ExpectationCreate:
       type: object
       additionalProperties: false
-      required:
-        - method
-        - path
       properties:
         id:
           type: string
