@@ -234,7 +234,7 @@ $(document).ready(function() {
             .replace(/(\\\\)|\\ud[89a-f][0-9a-f]{2}/g, function(match, backslash) {
                 return backslash || '\\ufffd';
             })
-            // YAML rejects these characters or reads them as line breaks
+            // YAML rejects these characters or reads them as line breaks, except \ufeff in mid-string
             .replace(/[\u007f-\u009f\u2028\u2029\ufeff\ufffe\uffff]/g, function(c) {
                 return '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4);
             })

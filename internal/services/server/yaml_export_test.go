@@ -45,6 +45,7 @@ const yamlExportFixture = `[
   "mock": "not a file: x@y"
 },
 {"request_json": null, "status": 200, "mock": ""},
+{"request_json": null, "status": 200, "mock": ""},
 {"status": 200, "mock": "BIG"}
 ]`
 
