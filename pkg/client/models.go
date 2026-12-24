@@ -79,8 +79,8 @@ type MatchStatus struct {
 }
 
 // HistoryFilter narrows GET /api/history. Zero values mean no filter:
-// Limit returns only the newest Limit entries, Since only entries recorded
-// strictly after Since.
+// Limit returns only the last Limit recorded entries, Since only requests that
+// arrived strictly after Since.
 type HistoryFilter struct {
 	Limit int
 	Since time.Time
@@ -89,9 +89,8 @@ type HistoryFilter struct {
 // HistoryWait is the result of WaitForHistory.
 type HistoryWait struct {
 	Entries []HistoryEntry
-	// TimedOut is set when the wait ended without an entry arriving. The
-	// Entries collected so far (possibly none) are then all the history holds
-	// for the window; check TimedOut, not len(Entries), to tell it from a success.
+	// TimedOut is set when the wait ended without an entry arriving; Entries is
+	// then empty.
 	TimedOut bool
 }
 

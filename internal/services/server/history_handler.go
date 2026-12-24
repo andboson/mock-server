@@ -14,13 +14,7 @@ import (
 	"github.com/andboson/mock-server/v2/internal/services/expectations"
 )
 
-// GetHistoryHandler returns received requests as JSON, oldest first.
-// Optional query params: limit (newest N entries), since (RFC3339, entries
-// recorded strictly after it) and wait (a Go duration): with wait, the call
-// blocks until an entry strictly after since is recorded (since absent: after
-// the request was received), or answers 200 with the X-Mock-Server: timed-out
-// header and the entries so far - an empty array then means the history
-// holds no request that arrived in the window. Unknown params are rejected with 400.
+// GetHistoryHandler serves GET /api/history: received requests as JSON in the order recorded, filtered by since, limit and wait.
 func (h *Server) GetHistoryHandler(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	for name := range q {
@@ -38,7 +32,7 @@ func (h *Server) GetHistoryHandler(w http.ResponseWriter, r *http.Request) {
 	if wait > 0 {
 		anchor := since
 		if anchor.IsZero() {
-			// Without since, wait only for requests recorded from now on.
+			// Without since, wait only for requests that arrive from now on.
 			anchor = time.Now()
 		}
 		items, arrived, err := h.store.WaitForHistory(r.Context(), anchor, wait, h.shutdownCh)

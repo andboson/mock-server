@@ -305,9 +305,7 @@ func (s *Store) GetHistory(reverse bool) []models.HistoryItem {
 	return reversed
 }
 
-// GetHistoryFiltered returns history entries recorded strictly after since
-// (zero time: all of them), capped to the newest limit entries (limit <= 0:
-// all), oldest first.
+// GetHistoryFiltered returns entries dated strictly after since (zero: all) in the order recorded, the last limit of them if limit > 0.
 func (s *Store) GetHistoryFiltered(since time.Time, limit int) []models.HistoryItem {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -319,24 +317,19 @@ func (s *Store) GetHistoryFiltered(since time.Time, limit int) []models.HistoryI
 	return items
 }
 
-// historyAfter returns a copy of the entries of s.history recorded strictly
-// after since (zero time: all of them), oldest first.
-// Callers must hold at least s.mu.RLock.
+// historyAfter copies the entries dated strictly after since (zero: all) in the order recorded; callers must hold s.mu.
 func (s *Store) historyAfter(since time.Time) []models.HistoryItem {
-	items := s.history
-	if !since.IsZero() {
-		for len(items) > 0 && !items[0].Date.After(since) {
-			items = items[1:]
+	var out []models.HistoryItem
+	// Every entry is checked: a slow proxied request is appended after later arrivals.
+	for i := range s.history {
+		if since.IsZero() || s.history[i].Date.After(since) {
+			out = append(out, s.history[i])
 		}
 	}
-	out := make([]models.HistoryItem, len(items))
-	copy(out, items)
 	return out
 }
 
-// historyState reports the entries recorded strictly after since and the
-// channel to wait on next, read under the same lock as the entries, so no
-// signal can slip between them.
+// historyState returns historyAfter(since) and the channel to wait on next, read under one lock so no signal slips between.
 func (s *Store) historyState(since time.Time) (items []models.HistoryItem, arrived bool, changed <-chan struct{}) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -532,15 +525,7 @@ func (s *Store) waitState(id string, count int) (matchedCount int, met bool, fou
 	return e.MatchedCount, e.MatchedCount >= count, true, s.changed
 }
 
-// WaitForHistory blocks until a history entry recorded strictly after since
-// exists, or the wait gives up: timeout elapses, ctx is cancelled (the caller
-// disconnected) or shutdown fires. At most maxWaiters waiters block at once;
-// a wait that can be answered at once is neither counted nor refused.
-//
-// It returns the entries recorded strictly after since, oldest first, and
-// whether any arrived. Giving up without one yields arrived=false and the
-// entries recorded so far (possibly none); a full waiter list yields
-// ErrTooManyWaiters without blocking.
+// WaitForHistory waits for entries dated strictly after since and returns them; arrived=false means none, ErrTooManyWaiters a full waiter list.
 func (s *Store) WaitForHistory(ctx context.Context, since time.Time, timeout time.Duration, shutdown <-chan struct{}) ([]models.HistoryItem, bool, error) {
 	s.mu.Lock()
 	if items := s.historyAfter(since); len(items) > 0 {

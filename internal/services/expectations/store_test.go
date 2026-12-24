@@ -405,6 +405,40 @@ func TestStore_HistorySinceBoundary(t *testing.T) {
 	require.Equal(t, "after", h[0].BodyOriginal)
 }
 
+// A slow proxied request is appended after requests that arrived later.
+func TestStore_HistorySinceOutOfOrder(t *testing.T) {
+	since := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	s := NewStore()
+	for _, e := range []struct {
+		body string
+		date time.Time
+	}{
+		{"new1", since.Add(2 * time.Second)},
+		{"old", since.Add(-time.Second)},
+		{"at", since},
+		{"new2", since.Add(time.Second)},
+		{"undated", time.Time{}},
+	} {
+		s.AddHistory(models.HistoryItem{BodyOriginal: e.body, Date: e.date})
+	}
+	bodies := func(items []models.HistoryItem) []string {
+		var out []string
+		for _, i := range items {
+			out = append(out, i.BodyOriginal)
+		}
+		return out
+	}
+
+	require.Equal(t, []string{"new1", "new2"}, bodies(s.GetHistoryFiltered(since, 0)))
+	require.Equal(t, []string{"new1", "new2"}, bodies(s.GetHistoryFiltered(since, 2)), "limit applies after since")
+	require.Equal(t, []string{"new1", "old", "at", "new2", "undated"}, bodies(s.GetHistoryFiltered(time.Time{}, 0)))
+
+	items, arrived, err := s.WaitForHistory(t.Context(), since, time.Second, nil)
+	require.NoError(t, err)
+	require.True(t, arrived)
+	require.Equal(t, []string{"new1", "new2"}, bodies(items))
+}
+
 func TestStore_ClearHistory(t *testing.T) {
 	s := NewStore()
 	s.AddHistory(models.HistoryItem{BodyOriginal: "1"})

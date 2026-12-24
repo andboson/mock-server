@@ -210,28 +210,28 @@ paths:
           description: All expectations removed
   /api/history:
     get:
-      summary: Get received requests, oldest first
-      description: "With `wait` it blocks until a request recorded strictly after `since` arrives (no `since`: after the wait was received), or answers 200 with the `X-Mock-Server: timed-out` header and the entries so far - an empty array then means the history holds no request that arrived in the window (unmatched requests under `/api/`, for example, are not recorded; in record/proxy mode a forwarded request is recorded only once the upstream has answered)."
+      summary: Get received requests, oldest first in the order recorded
+      description: "With `wait` it blocks until the history holds a request that arrived strictly after `since` (no `since`: after the wait was received), or answers 200 with the `X-Mock-Server: timed-out` header and an empty array, which means the history holds no request that arrived in the window (unmatched requests under `/api/`, for example, are not recorded; in record/proxy mode a forwarded request is recorded only once the upstream has answered)."
       operationId: getHistory
       parameters:
         - name: limit
           in: query
           required: false
-          description: Return only the newest N entries, still listed oldest first. Larger than the history returns all of it.
+          description: Return only the last N recorded entries, still listed oldest first. Larger than the history returns all of it.
           schema:
             type: integer
             minimum: 1
         - name: since
           in: query
           required: false
-          description: Only entries recorded strictly after this RFC3339 instant. With limit, since filters first, then limit takes the newest N. With wait, it anchors the wait.
+          description: Only entries whose `date` (when the request arrived) is strictly after this RFC3339 instant. With limit, since filters first, then limit takes the last N recorded. With wait, it anchors the wait.
           schema:
             type: string
             format: date-time
         - name: wait
           in: query
           required: false
-          description: Block until a request recorded strictly after `since` is in the history. A Go duration like `10s`; a bare number is not seconds. At most 60s; must be positive.
+          description: "Block until a request that arrived strictly after `since` (no `since`: after the wait was received) is in the history. A Go duration like `10s`; a bare number is not seconds. At most 60s; must be positive."
           schema:
             type: string
             example: 10s

@@ -158,7 +158,7 @@ curl -sf "$MOCK/api/expectation/$REFUND?wait=5s" | jq -e '.timed_out == true and
 
 **It worked when** the check prints `true` after 5 seconds. This proves only that no `POST /v1/refunds` arrived between creating the expectation and the end of the wait, so check that the path is the one the app would call, and make the window longer than the job's usual delay (at most `60s`).
 
-If you don't know which path will be called, use `GET /api/history?since=...&wait=10s`. The first request that reaches the history ends that wait, whether or not it is the one you care about, and a request the history [leaves out](#what-the-history-leaves-out) doesn't end it. See [Waiting for asynchronous calls](../README.md#waiting-for-asynchronous-calls).
+If you don't know which path will be called, use `GET /api/history?since=...&wait=10s`. The first request to reach the history that arrived after `since` ends that wait, whether or not it is the one you care about, and a request the history [leaves out](#what-the-history-leaves-out) doesn't end it. See [Waiting for asynchronous calls](../README.md#waiting-for-asynchronous-calls).
 
 ## 5. Record a real API once, then work offline
 
