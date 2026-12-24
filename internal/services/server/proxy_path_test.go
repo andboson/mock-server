@@ -8,8 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// pathUpstream records the request URI of every request it gets. It is a bare
-// handler: a mux would clean the path before the test saw it.
+// pathUpstream records the request URI of every request it gets, exactly as received.
 func pathUpstream(t *testing.T) (string, *[]string) {
 	t.Helper()
 	var got []string
