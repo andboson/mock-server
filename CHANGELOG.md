@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - The dashboard's YAML export keeps every expectation field and quotes its values; it dropped fields such as `id`, `times` and `request_json`, and some patterns and header values made a file that did not load. The file is now written in YAML's JSON-like (flow) style
+- A YAML expectations file with `request_json: "null"` or `"~"` (quoted) failed to load; it now loads as that string
 
 ## [2.0.0] - 2026-12-24
 

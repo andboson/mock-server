@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -38,7 +39,7 @@ const yamlExportFixture = `[
 },
 {
   "method": "",
-  "request_json": {"id": 9007199254740993, "ratio": 0.1, "big": 1e+30, "emoji": "\ud83d\ude00", "slash": "a\/b", "sep": "a b","lone": "\ud800 x \udfff \\ud800",  "list": [null, true, "true", "1", {}, []], "<<": {"a": null}},
+  "request_json": {"id": 9007199254740993, "ratio": 0.1, "big": 1e+30, "emoji": "\ud83d\ude00", "slash": "a\/b", "sep": "a \u2028 b \u2029 c", "lone": "\ud800 x \udfff \\ud800",  "list": [null, true, "true", "1", {}, []], "<<": {"a": null}},
   "status": 200,
   "headers": {},
   "mock": "not a file: x@y"
@@ -120,10 +121,51 @@ func decodeExact(t *testing.T, data string) any {
 	return v
 }
 
+// Strings that YAML reads as something else, or as syntax, when written carelessly.
+var yamlLookalikes = []string{
+	"", "null", "Null", "NULL", "~", "true", "True", "yes", "no", "on", "off", "y", "n",
+	"1", "-1", "1e3", "0x1F", "010", "1_000", "1:30", ".5", ".inf", ".nan", "2001-01-01",
+	"<<", "=", "-", "---", "...", "!!str x", "&a", "*a", "{}", "[]", "# x", "a: b", " a ", "|", ">",
+}
+
+// adversarialExpectations puts every lookalike in each place an expectation takes a string,
+// and adds request_json scalars that are not strings.
+func adversarialExpectations(t *testing.T) []map[string]any {
+	t.Helper()
+
+	var list []map[string]any
+	for _, v := range yamlLookalikes {
+		pattern := v
+		if _, err := regexp.Compile(v); err != nil {
+			pattern = regexp.QuoteMeta(v)
+		}
+		header := v
+		if header == "" {
+			header = "X-Empty" // a header needs a name
+		}
+		list = append(list,
+			map[string]any{
+				"name": v, "path": pattern, "request": pattern, "mock": v, "status": 200,
+				"headers": map[string]string{header: v}, "request_headers": map[string]string{header: v},
+			},
+			map[string]any{"request_json": v, "status": 200},
+			map[string]any{"request_json": map[string]any{v: v, "list": []any{v}}, "status": 200},
+		)
+	}
+	for _, v := range []any{true, false, 0, 1, 0.5} {
+		list = append(list, map[string]any{"request_json": v, "status": 200})
+	}
+
+	return list
+}
+
 func TestServer_DashboardYAMLExport_RoundTrip(t *testing.T) {
 	store := expectations.NewStore()
 	rr := httptest.NewRecorder()
 	body := strings.Replace(yamlExportFixture, "BIG", strings.Repeat(`big \"line\"\n`, 200_000), 1)
+	more, err := json.Marshal(adversarialExpectations(t))
+	require.NoError(t, err)
+	body = strings.TrimSuffix(body, "\n]") + "," + string(more[1:])
 	(&Server{store: store}).ReplaceExpectationsHandler(rr,
 		httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/api/expectations", strings.NewReader(body)))
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
