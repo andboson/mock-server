@@ -65,7 +65,6 @@ func (h *Server) ServeMocks(w http.ResponseWriter, r *http.Request) {
 		item = histItem
 	}
 
-	// A match is counted and recorded with its history entry in the same step.
 	exp, found := h.store.Match(r.Method, r.URL.Path, bodyStr, r.Header, item)
 
 	// Record/proxy mode: forward unmatched non-/api/ requests to the

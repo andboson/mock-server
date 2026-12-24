@@ -25,10 +25,13 @@ func fireConcurrently(t *testing.T, srv *Server, path string, n int) map[string]
 
 	var wg sync.WaitGroup
 	for range n {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, ts.URL+path, nil)
+		require.NoError(t, err)
+
 		wg.Go(func() {
 			<-start
 
-			resp, err := http.Get(ts.URL + path)
+			resp, err := http.DefaultClient.Do(req)
 			if err != nil {
 				results <- err.Error()
 
@@ -57,7 +60,7 @@ func fireConcurrently(t *testing.T, srv *Server, path string, n int) map[string]
 
 func Test_ServeMocks_timesConcurrent(t *testing.T) {
 	const (
-		rounds   = 20 // repeated because the race is timing dependent
+		rounds   = 100 // repeated because the race is timing dependent
 		requests = 40
 		times    = 3
 	)
