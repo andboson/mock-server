@@ -291,3 +291,17 @@ func TestServer_Proxy_PartialAndNotModifiedNotSaved(t *testing.T) {
 		})
 	}
 }
+
+func TestServer_Proxy_ErrorStatusIsStillSaved(t *testing.T) {
+	upstream := httptest.NewServer(http.NotFoundHandler())
+	defer upstream.Close()
+
+	srv, store := newProxyTestServer(t, upstream.URL)
+
+	w := do(srv, http.MethodGet, "/missing", "")
+	require.Equal(t, http.StatusNotFound, w.Code)
+
+	saved := store.DumpAvailableExpectations()
+	require.Len(t, saved, 1)
+	require.Equal(t, http.StatusNotFound, saved[0].StatusCode)
+}
