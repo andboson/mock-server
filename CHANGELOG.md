@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** the server no longer starts when `EXPECTATIONS_FILE` or `EXPECTATIONS_CONFIG_JSON` is only `null` (or `~` in YAML), or has a `null` entry (a bare `-` in YAML). A `null` config loaded nothing, and a `null` entry answered every request with an empty `200`; write `{}` for an entry that matches every request
 - **Breaking:** the server no longer starts when a YAML expectations file has content after its first document (`---`); the extra documents were silently ignored
 - **Breaking:** `POST /api/expectation` and `PUT /api/expectation/{id}` with `null`, and `PUT /api/expectations` with a `null` entry, answer `400` and change nothing; they stored an expectation that answered every request
+- **Breaking:** `POST /api/expectation`, `PUT` and `PATCH /api/expectation/{id}` answer `400` when anything but whitespace follows the JSON value and `413` for a body over 10 MiB, and change nothing; the extra data was ignored and the size was not limited. `PUT /api/expectations` now also refuses a stray `]` or `}` after the array, and counts whitespace after it towards the 10 MiB
 
 ## [2.0.0-rc.2] - 2026-12-24
 

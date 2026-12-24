@@ -40,7 +40,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/ExpectationId'
         '400':
-          description: Invalid JSON, `null`, unknown field, unparseable `id`, invalid regex, `times` below 1 or file-based mock response
+          description: Invalid JSON, `null`, trailing data, unknown field, unparseable `id`, invalid regex, `times` below 1 or file-based mock response
+        '413':
+          description: Request body too large
         '500':
           description: Internal server error
   /api/expectation/{id}:
@@ -108,7 +110,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/ExpectationId'
         '400':
-          description: Invalid JSON, `null`, unknown field, invalid regex, `times` below 1, out-of-range `delay_ms` or invalid fault-injection fields or file-based mock response
+          description: Invalid JSON, `null`, trailing data, unknown field, invalid regex, `times` below 1, out-of-range `delay_ms` or invalid fault-injection fields or file-based mock response
+        '413':
+          description: Request body too large
         '500':
           description: Internal server error
     patch:
@@ -136,9 +140,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/ExpectationId'
         '400':
-          description: Invalid JSON, unknown field, invalid regex, `times` below 1, out-of-range `delay_ms` or invalid fault-injection fields, file-based mock response, or a merge producing an invalid expectation
+          description: Invalid JSON, trailing data, unknown field, invalid regex, `times` below 1, out-of-range `delay_ms` or invalid fault-injection fields, file-based mock response, or a merge producing an invalid expectation
         '404':
           description: Expectation not found
+        '413':
+          description: Request body too large
         '500':
           description: Internal server error
     delete:

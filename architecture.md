@@ -54,7 +54,7 @@ Go 1.22 `ServeMux` method+path patterns (a `GET` pattern also serves `HEAD`):
 
 The catch-all serves the dashboard only when `RequestURI == "/"` exactly and method is GET (so `/?x=1` is treated as a mock request). Everything else goes to `ServeMocks`. Because `/` is method-less, an API path with an unregistered method falls through to it: `POST /api/history` is matched against the expectations like any mock request. So the README's "reserved paths can't be mocked" holds only for the registered method+path pairs above.
 
-Create, replace and patch bodies are decoded strictly: unknown fields -> `400`. `null` as the `POST /api/expectation` or `PUT /api/expectation/{id}` body, or as the `PUT /api/expectations` body or an entry of it -> `400`. Only `PUT /api/expectations` limits its body: over 10 MiB (`maxRequestBodyBytes`) -> `413`. The bodies of `POST /api/expectation` and `PUT`/`PATCH /api/expectation/{id}` have no limit.
+Create, replace and patch bodies are decoded strictly by `decodeStrict`: unknown fields, or anything but whitespace after the JSON value -> `400`; over 10 MiB (`maxRequestBodyBytes`) -> `413`. `null` as the `POST /api/expectation` or `PUT /api/expectation/{id}` body, or as the `PUT /api/expectations` body or an entry of it -> `400`.
 
 ## Mock request lifecycle (`mocks_handler.go`)
 
@@ -119,5 +119,5 @@ The API shape is described in four places that are updated by hand: handlers (`i
 
 - No match precedence beyond creation order (newest wins); path regexes are unanchored.
 - The query of a non-GET request and the body of a GET are never matched.
-- Bodies of `POST /api/expectation` and `PUT`/`PATCH /api/expectation/{id}` have no size limit; no `WriteTimeout`.
+- No `WriteTimeout`.
 - All state is in memory, recordings included; a restart restores only config-file/env expectations.
