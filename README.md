@@ -70,7 +70,7 @@ A request no expectation matches gets `404` with the header `X-Mock-Server: unma
 
 > **Warning:** this mode is off by default and forwards **real traffic** to the upstream you name. Only point `PROXY_TARGET` at an environment you are allowed to hit.
 
-With `PROXY_TARGET` set, a request that no expectation matches is forwarded to that single upstream (method, path, query, headers, body) and the response is returned to the client as-is (redirects are not followed). The recorded response is saved as a new expectation matching method, path and body (`request_json` for JSON bodies, exact match otherwise), so replaying the same request receives the recorded response instead of hitting the upstream again. Response bodies over 10 MiB are streamed to the client but not saved. `/api/` management paths are never proxied; if the upstream is unreachable, the client gets `502` and nothing is saved.
+With `PROXY_TARGET` set, a request that no expectation matches is forwarded to that single upstream (method, path, query, headers, body) and the response is returned to the client as-is (redirects are not followed). The recorded response is saved as a new expectation matching method, path and body (`request_json` for JSON bodies, exact match otherwise), so replaying the same request receives the recorded response instead of hitting the upstream again. Response bodies over 10 MiB are streamed to the client but not saved. A response starting with `@` is not saved either, because an export of it would be read as a file path, so each such request goes to the upstream. `/api/` management paths are never proxied; if the upstream is unreachable, the client gets `502` and nothing is saved.
 
 Redaction applies **only to saved expectations**: `Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization` and `X-Api-Key` response headers are stored as `[REDACTED]`, and hop-by-hop headers plus `Content-Length` are dropped. The live response is returned unmodified, and request bodies (which may carry secrets) are stored in full.
 
@@ -89,7 +89,7 @@ Redaction applies **only to saved expectations**: `Authorization`, `Cookie`, `Se
   status: 200
   headers:
     Content-Type: application/json
-  mock: "@/app/test_response.json"
+  mock: "@/app/data/test_response.json"
 ```
 
 #### GET Requests and Query Parameters

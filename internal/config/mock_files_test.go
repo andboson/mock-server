@@ -10,10 +10,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// mockTree creates mocks/{e.json,ok.txt,at.txt,...} and, next to mocks, secret.txt. It returns both folders.
+// mockTree creates mocks/{ok.txt,at.txt,...} and, next to mocks, secret.txt. It returns both folders and clears MOCK_FILES_DIR.
 func mockTree(t *testing.T) (root, mocks string) {
 	t.Helper()
 
+	t.Setenv(mockFilesDirEnv, "")
 	root = t.TempDir()
 	mocks = filepath.Join(root, "mocks")
 	require.NoError(t, os.MkdirAll(filepath.Join(mocks, "sub"), 0o700))
@@ -138,6 +139,7 @@ func Test_NewConfig_unreadableMockFileStopsStartup(t *testing.T) {
 
 func Test_NewConfig_sampleConfigs(t *testing.T) {
 	t.Chdir("../..") // the README starts the server from the repo root
+	t.Setenv(mockFilesDirEnv, "")
 	t.Setenv(expectationsConfig, "")
 	t.Setenv(expectationsFile, "./internal/testdata/expectations.json")
 
