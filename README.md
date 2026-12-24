@@ -29,6 +29,7 @@ The server is configured using Environment Variables:
 | `EXPECTATIONS_CONFIG_JSON` | JSON string containing expectations (useful for single-line config). | - |
 | `HISTORY_LIMIT` | Maximum number of requests kept in the history (oldest dropped first). `0` means unlimited. | `1000` |
 | `PROXY_TARGET` | Base URL of a real upstream (e.g., `https://api.example.com`). When set, unmatched requests are forwarded to it and the response is recorded as a new expectation. Off when unset. See [Record/Proxy mode](#recordproxy-mode). | - |
+| `CORS_ALLOW_ORIGIN` | `Access-Control-Allow-Origin` value sent on `/api/*` responses. Mock responses never get CORS headers. | `*` |
 
 Request bodies over 10 MiB are rejected with `413`.
 
@@ -43,6 +44,7 @@ Each expectation is an object with the following fields:
   - For GET requests: Query parameters are automatically URL-encoded (e.g., `foo=bar&baz=qux`) and matched against this pattern. Parameter order is normalized for consistent matching.
 - `request_json`: Optional JSON value for subset matching of the request body: every key in the expectation must be present in the body with a matching value. Objects match recursively (extra keys in the body are ignored), arrays must have the same length and order (their elements are matched recursively), numbers compare by value (`1` matches `1.0`), and `null` matches only `null`. A body that is not valid JSON never matches. Cannot be combined with `request`: the API rejects both being set with `400`. Honored in startup config files (YAML and JSON) as well.
 - `request_headers`: Optional map of request header names to match rules; every entry must match (AND). Header names compare case-insensitively. Rules: a bare string is an exact match of the header value; `*` requires the header to be present (value unconstrained); a `re:` prefix marks a regex matched against the value (e.g. `re:^v[0-9]+$`); an empty string means the header is not required (no constraint, a missing header passes). A header missing from the request fails the match unless its rule is `""`. When a header carries several values, the rule is satisfied if any value matches. Absent or empty map means no header constraint. Honored in startup config files (YAML and JSON) as well.
+- `times`: Optional integer, at least 1. The expectation answers at most this many requests; after that it is skipped and the next match answers (e.g. a `500` with `times: 2` on top of a `200`: fail twice, then succeed). Unset means unlimited.
 - `status`: HTTP Status Code to return (e.g., 200, 404). Defaults to 200 if not specified.
 - `headers`: Map of HTTP headers to include in the response.
   - If the `headers` map is empty or omitted entirely, the server automatically uses the request's `Accept` header as the `Content-Type` in the response.
@@ -361,7 +363,7 @@ The project includes a Go client library in `pkg/client` for interacting with th
 ### Installation
 
 ```bash
-go get github.com/andboson/mock-server/pkg/client@v1.4.0
+go get github.com/andboson/mock-server/v2/pkg/client@latest
 ```
 
 ### Usage Example
@@ -374,7 +376,7 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/andboson/mock-server/pkg/client"
+	"github.com/andboson/mock-server/v2/pkg/client"
 )
 
 func main() {

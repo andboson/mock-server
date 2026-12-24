@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/andboson/mock-server/internal/services/expectations"
+	"github.com/andboson/mock-server/v2/internal/services/expectations"
 
 	"github.com/stretchr/testify/require"
 )

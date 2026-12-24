@@ -9,10 +9,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/andboson/mock-server/internal/config"
-	"github.com/andboson/mock-server/internal/services/expectations"
-	"github.com/andboson/mock-server/internal/services/server"
-	"github.com/andboson/mock-server/internal/templates"
+	"github.com/andboson/mock-server/v2/internal/config"
+	"github.com/andboson/mock-server/v2/internal/services/expectations"
+	"github.com/andboson/mock-server/v2/internal/services/server"
+	"github.com/andboson/mock-server/v2/internal/templates"
 )
 
 func main() {

@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/andboson/mock-server/internal/models"
+	"github.com/andboson/mock-server/v2/internal/models"
 
 	"gopkg.in/yaml.v2"
 )

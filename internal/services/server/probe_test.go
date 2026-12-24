@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/andboson/mock-server/internal/models"
+	"github.com/andboson/mock-server/v2/internal/models"
 
 	"github.com/stretchr/testify/require"
 )
