@@ -277,7 +277,7 @@ func TestServer_Proxy_PartialAndNotModifiedNotSaved(t *testing.T) {
 			srv, store := newProxyTestServer(t, upstream.URL)
 			var logs bytes.Buffer
 			log.SetOutput(&logs)
-			defer log.SetOutput(os.Stderr)
+			t.Cleanup(func() { log.SetOutput(os.Stderr) })
 
 			w := doWithHeaders(t, srv, http.MethodGet, "/file", "", map[string]string{tc.header: tc.value})
 			require.Equal(t, tc.status, w.Code)
