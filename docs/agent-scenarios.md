@@ -47,7 +47,7 @@ curl -s -X POST $MOCK/v1/charges -d '{"amount": 666, "currency": "usd"}'  # app
 curl -sf $MOCK/api/history | jq -e 'map(.expectation_name) == ["charge-created", "charge-declined"]'
 ```
 
-**It worked when** the app handles both answers correctly and the last command prints `true`: exactly these calls arrived, in this order. If it prints `false`, look for entries with `"matched": false` in the history. The app got a `404` for those, and the body of that response lists expectations that nearly matched.
+**It worked when** the app handles both answers correctly and the last command prints `true`: two calls arrived, one for each expectation, in this order. The check doesn't notice extra body fields or a query string; if those matter, compare `body` and `query` in the history. If it prints `false`, look for entries with `"matched": false` in the history. The app got a `404` for those, and the body of that response lists expectations that nearly matched.
 
 **Browser apps:** mock responses carry no CORS headers, only `/api/*` does. A page on another origin can't read them, so call the mock through your dev server's proxy.
 
@@ -138,7 +138,7 @@ curl -s -X POST $MOCK/v1/charges -d '{"amount": 100}'  # app: must not refund
 curl -sf "$MOCK/api/expectation/$REFUND?wait=5s" | jq -e '.timed_out == true and .matched_count == 0'
 ```
 
-**It worked when** the check prints `true` after 5 seconds. This proves the absence for that window only, so make it longer than the job's usual delay (at most `60s`).
+**It worked when** the check prints `true` after 5 seconds. This proves only that no `POST /v1/refunds` arrived in that window, so check that the path is the one the app would call, and make the window longer than the job's usual delay (at most `60s`).
 
 If you don't know which path will be called, use `GET /api/history?since=...&wait=10s`. Any request ends that wait, not only the one you care about. See [Waiting for asynchronous calls](../README.md#waiting-for-asynchronous-calls).
 
@@ -148,7 +148,7 @@ If you don't know which path will be called, use `GET /api/history?since=...&wai
 
 > **Warning: real traffic.** Every request without a matching expectation goes to the real API, including `POST` and `DELETE`, with the app's real credentials. Use a sandbox or test account that you are allowed to call.
 
-> **Warning: stored secrets.** Only the response headers `Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization` and `X-Api-Key` are redacted in recordings. Request bodies, `GET` queries and response bodies are saved in full, so a login request or a returned token ends up in the export. The history also keeps request headers, such as `Authorization`, until the server stops. Read the export before you commit it.
+> **Warning: stored secrets.** Only the response headers `Authorization`, `Cookie`, `Set-Cookie`, `Proxy-Authorization` and `X-Api-Key` are redacted in recordings. Request paths, `GET` queries, request bodies, response bodies and other response headers, such as `Location` or `X-Auth-Token`, are saved in full, so a login request or a returned token ends up in the export. The history also keeps request headers, such as `Authorization`, until the server stops. Read the export before you commit it.
 
 Start a separate server that records, and send the app's requests through it:
 
@@ -166,7 +166,7 @@ curl -sf $REC/api/history | jq -c '.[] | select(.matched == false) | {method, pa
 curl -sf $REC/api/expectations | jq -c '.[] | {id, method, path, request, status}'
 ```
 
-The first list shows requests that were not recorded; `docker logs mock-record` says why, unless the upstream could not be reached: then the app got a `502`, so check `PROXY_TARGET`. The second shows the recordings. Error answers such as `401` or `500` are recorded too: delete those with `DELETE /api/expectation/{id}` and repeat the request. Then export, stop recording and replay without the upstream:
+The first list shows requests that were forwarded but not recorded; `docker logs mock-record` says why, unless the upstream could not be reached: then the app got a `502`, so check `PROXY_TARGET`. The second shows the recordings. Error answers such as `401` or `500` are recorded too: delete those with `DELETE /api/expectation/{id}` and repeat the request. Then export, stop recording and replay without the upstream:
 
 ```bash
 curl -sf http://localhost:8082/api/expectations > recorded.json
@@ -183,11 +183,12 @@ curl -sf http://localhost:8083/api/history | jq -e 'length > 0 and all(.matched)
 docker stop mock-replay
 ```
 
-**It worked when** the app gets the same answers as before and the check prints `true`: every request was answered from the file, and this server has no upstream to fall back to. If the container stops at once, check that `recorded.json` is readable for other users, because the server doesn't run as root.
+**It worked when** the app gets the same answers as before and the check prints `true`: every request was answered from the file, and this server has no upstream to fall back to. The check doesn't prove that each request equals the recorded one, see the first limit below. If the container stops at once, check that `recorded.json` is readable for other users, because the server doesn't run as root.
 
 Know the limits:
 
-- A recording answers only the same method, path and body, or for `GET` the same query. Request headers are ignored, so two users with different tokens get the same answer.
+- A recording answers the same method, path and body, or for `GET` the same query in any parameter order. The query of a non-`GET` request and the body of a `GET` are ignored: a recorded `POST /v1/orders` also answers `POST /v1/orders?dry_run=1` with the same body, in replay and while still recording. The history shows such a request as matched, so look there for a non-`GET` entry with a `query` or a `GET` entry with a `body`. Requests like these are never recorded themselves.
+- Request headers are ignored too, so two users with different tokens get the same answer.
 - The first answer is repeated forever. Polling until a status changes needs hand-written expectations with `times`.
 - Paths under `/api/` are never forwarded. If the real API uses them, put `/api` in `PROXY_TARGET` and leave it out of the app's base URL.
 - Paths with escaped characters such as `%2F` or `%25` can reach the wrong upstream URL ([#93](https://github.com/andboson/mock-server/issues/93)).
