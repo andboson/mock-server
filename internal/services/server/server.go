@@ -8,7 +8,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -39,11 +38,10 @@ type Server struct {
 
 	tpls *templates.Templates
 
-	routes []string // mux patterns registered by NewServer, in order (#51)
+	mux *recordingMux
 }
 
-// recordingMux records every registered pattern, which http.ServeMux does not
-// expose, so that no registration can slip past the contract test.
+// recordingMux keeps the registered patterns, which http.ServeMux does not expose, for the contract test.
 type recordingMux struct {
 	*http.ServeMux
 	patterns []string
@@ -76,6 +74,7 @@ func NewServer(addr string, tpls *templates.Templates, store *expectations.Store
 			IdleTimeout:       120 * time.Second,
 		},
 	}
+	s.mux = mux
 	s.server.Handler = s.withCORS(mux)
 
 	mux.HandleFunc("POST /api/expectation", s.AddExpectationHandler)
@@ -92,7 +91,6 @@ func NewServer(addr string, tpls *templates.Templates, store *expectations.Store
 	mux.HandleFunc("GET /openapi.yaml", s.OpenAPISpecHandler)
 	mux.HandleFunc("/healthz", s.HealthzHandler)
 	mux.Handle("/", s.createHTTPHandler())
-	s.routes = mux.patterns
 
 	return s
 }
@@ -153,12 +151,6 @@ func (s *Server) withCORS(next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 	})
-}
-
-// RegisteredRoutes returns the mux patterns NewServer registered, in order.
-// Used by the contract test to check routes against openapi.yaml (#51).
-func (s *Server) RegisteredRoutes() []string {
-	return slices.Clone(s.routes)
 }
 
 // OpenAPISpecHandler serves the embedded OpenAPI 3.0 specification

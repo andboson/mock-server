@@ -14,9 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// nonAPIRoutes lists the mux patterns that are deliberately not part of the
-// management API described by openapi.yaml, so the route <-> spec sync check
-// skips them.
+// nonAPIRoutes are the mux patterns deliberately left out of openapi.yaml.
 var nonAPIRoutes = map[string]bool{
 	"/healthz":             true, // liveness probe
 	"GET /openapi.yaml":    true, // serves the spec itself
@@ -29,8 +27,7 @@ var httpVerbs = map[string]bool{
 	"delete": true, "head": true, "options": true, "trace": true,
 }
 
-// pathItemKeys lists the OpenAPI path-level keys that may sit alongside the
-// HTTP verbs inside a path item.
+// pathItemKeys are the non-verb keys OpenAPI allows in a path item.
 var pathItemKeys = map[string]bool{
 	"$ref": true, "summary": true, "description": true,
 	"servers": true, "parameters": true,
@@ -60,12 +57,11 @@ func specOps(t *testing.T) map[string]bool {
 	return ops
 }
 
-// routeOps returns the "METHOD /path" keys of the API routes the server
-// registers, minus the non-API routes.
+// routeOps returns the "METHOD /path" keys of the registered API routes.
 func routeOps(t *testing.T, srv *Server) map[string]bool {
 	t.Helper()
 	ops := map[string]bool{}
-	for _, pattern := range srv.RegisteredRoutes() {
+	for _, pattern := range srv.mux.patterns {
 		if nonAPIRoutes[pattern] {
 			continue
 		}
@@ -75,8 +71,7 @@ func routeOps(t *testing.T, srv *Server) map[string]bool {
 	return ops
 }
 
-// TestContract_RoutesMatchSpec fails when a registered API route has no spec
-// operation, or a spec operation has no registered route.
+// TestContract_RoutesMatchSpec compares registered API routes and spec operations both ways.
 func TestContract_RoutesMatchSpec(t *testing.T) {
 	srv, _ := newTestServer(t)
 	routes, spec := routeOps(t, srv), specOps(t)
@@ -106,24 +101,20 @@ var clientOps = map[string]string{
 	"ClearHistory":        "DELETE /api/history",
 }
 
-// TestContract_ClientCoversSpec fails when openapi.yaml describes an operation
-// clientOps gives no method for, or clientOps and the public client methods
-// disagree. It checks names only, not the request a method sends.
+// TestContract_ClientCoversSpec matches client methods to spec operations by name, not by the request sent.
 func TestContract_ClientCoversSpec(t *testing.T) {
 	spec := specOps(t)
 
 	covered := map[string]bool{}
 	for method, op := range clientOps {
-		require.Truef(t, spec[op], "client method %s maps to operation %q that openapi.yaml does not describe", method, op)
+		assert.Truef(t, spec[op], "client method %s maps to operation %q that openapi.yaml does not describe", method, op)
 		covered[op] = true
 	}
 	for op := range spec {
 		assert.Truef(t, covered[op], "openapi.yaml operation %q has no pkg/client method", op)
 	}
 
-	// The client's surface must match clientOps in both directions: a new
-	// exported method must join clientOps, and a removed one must leave it.
-	typ := reflect.TypeOf(&client.Client{})
+	typ := reflect.TypeFor[*client.Client]()
 	methods := map[string]bool{}
 	for i := range typ.NumMethod() {
 		name := typ.Method(i).Name
