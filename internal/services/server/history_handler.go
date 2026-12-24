@@ -46,7 +46,7 @@ func (h *Server) GetHistoryHandler(w http.ResponseWriter, r *http.Request) {
 		case !arrived:
 			w.Header().Set("X-Mock-Server", "timed-out")
 		}
-		// limit takes the newest N of the waited entries, as GetHistoryFiltered does.
+		// limit takes the last N recorded of the waited entries, as GetHistoryFiltered does.
 		if limit > 0 && len(items) > limit {
 			items = items[len(items)-limit:]
 		}

@@ -78,9 +78,7 @@ type MatchStatus struct {
 	TimedOut bool `json:"timed_out,omitempty"`
 }
 
-// HistoryFilter narrows GET /api/history. Zero values mean no filter:
-// Limit returns only the last Limit recorded entries, Since only requests that
-// arrived strictly after Since.
+// HistoryFilter narrows GET /api/history to the last Limit recorded entries that arrived strictly after Since; zero values mean no filter.
 type HistoryFilter struct {
 	Limit int
 	Since time.Time
@@ -89,8 +87,7 @@ type HistoryFilter struct {
 // HistoryWait is the result of WaitForHistory.
 type HistoryWait struct {
 	Entries []HistoryEntry
-	// TimedOut is set when the wait ended without an entry arriving; Entries is
-	// then empty.
+	// TimedOut is set when the wait ended without an entry arriving; Entries is then empty.
 	TimedOut bool
 }
 

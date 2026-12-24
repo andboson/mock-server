@@ -444,10 +444,10 @@ if err != nil {
 	log.Fatalf("Failed to wait: %v", err)
 }
 if res.TimedOut {
-	log.Fatalf("No request in the window (got %d entries)", len(res.Entries))
+	log.Fatal("No request in the window")
 }
 ```
 
-A timeout is not an error: check `res.TimedOut`. An empty `res.Entries` with `TimedOut` set means the history holds no request that arrived in the window; in record/proxy mode, one still waiting for the upstream is not there yet. A shorter `http.Client.Timeout` cuts the wait off earlier.
+A timeout is not an error: check `res.TimedOut`. With `TimedOut` set, `res.Entries` is empty: the history holds no request that arrived in the window; in record/proxy mode, one still waiting for the upstream is not there yet. A shorter `http.Client.Timeout` cuts the wait off earlier.
 
 
