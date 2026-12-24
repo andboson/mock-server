@@ -299,7 +299,7 @@ func TestServer_PatchFileMockChecked(t *testing.T) {
 	t.Run("A file-backed expectation keeps the same source through a patch", func(t *testing.T) {
 		store := expectations.NewStore()
 		srv := &Server{store: store}
-		require.NoError(t, store.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/file"), MockResponse: "@" + filePath}))
+		require.NoError(t, store.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/file"), MockResponse: `{"source": "file"}`, FileSourceOriginal: "@" + filePath}))
 		id := store.DumpAvailableExpectations()[0].ID.String()
 
 		resp := patchExpectation(srv, id, `{"mock":"@`+filePath+`"}`)
@@ -309,13 +309,13 @@ func TestServer_PatchFileMockChecked(t *testing.T) {
 
 		got, err := store.GetExpectation(id)
 		require.NoError(t, err)
-		require.Equal(t, `{"source": "file"}`, got.MockResponse) // the file was reloaded into the stored expectation, which is what gets served
+		require.Equal(t, `{"source": "file"}`, got.MockResponse) // the content loaded at startup, which is what gets served
 	})
 
 	t.Run("A file-backed expectation switches to a plain mock", func(t *testing.T) {
 		store := expectations.NewStore()
 		srv := &Server{store: store}
-		require.NoError(t, store.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/file"), MockResponse: "@" + filePath}))
+		require.NoError(t, store.AddExpectation(&models.Expectation{Method: new("GET"), Path: new("/file"), MockResponse: `{"source": "file"}`, FileSourceOriginal: "@" + filePath}))
 		id := store.DumpAvailableExpectations()[0].ID.String()
 
 		resp := patchExpectation(srv, id, `{"mock":"plain"}`)
@@ -371,7 +371,7 @@ func TestServer_FileMockRejectedViaAPI(t *testing.T) {
 		srv := &Server{store: store}
 		path := filepath.Join(t.TempDir(), "r.json")
 		require.NoError(t, os.WriteFile(path, []byte("hi"), 0o600))
-		exp := &models.Expectation{MockResponse: "@" + path}
+		exp := &models.Expectation{MockResponse: "hi", FileSourceOriginal: "@" + path}
 		require.NoError(t, store.AddExpectation(exp))
 		resp := putExpectation(srv, exp.ID.String(), `{"mock":"@`+path+`"}`)
 		defer func() { _ = resp.Body.Close() }()
@@ -383,7 +383,7 @@ func TestServer_FileMockRejectedViaAPI(t *testing.T) {
 		srv := &Server{store: store}
 		path := filepath.Join(t.TempDir(), "r.json")
 		require.NoError(t, os.WriteFile(path, []byte("hi"), 0o600))
-		exp := &models.Expectation{MockResponse: "@" + path}
+		exp := &models.Expectation{MockResponse: "hi", FileSourceOriginal: "@" + path}
 		require.NoError(t, store.AddExpectation(exp))
 		resp := putExpectation(srv, exp.ID.String(), `{"mock":"@/etc/hostname"}`)
 		defer func() { _ = resp.Body.Close() }()
@@ -455,17 +455,53 @@ func TestServer_InvalidRegexRejected(t *testing.T) {
 	}
 }
 
-func TestServer_UnloadableFileMockRejected(t *testing.T) {
+func TestServer_ResavedFileMockKeepsStartupContent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "r.json")
+	require.NoError(t, os.WriteFile(path, []byte("changed since startup"), 0o600))
+
+	for name, source := range map[string]string{"changed file": "@" + path, "missing file": "@" + path + ".gone"} {
+		t.Run(name, func(t *testing.T) {
+			store := expectations.NewStore()
+			srv := &Server{store: store}
+			exp := &models.Expectation{MockResponse: "@startup text", FileSourceOriginal: source}
+			require.NoError(t, store.AddExpectation(exp))
+			id := exp.ID.String()
+
+			for _, save := range []func() *http.Response{
+				func() *http.Response { return putExpectation(srv, id, `{"mock":"`+source+`","delay_ms":1}`) },
+				func() *http.Response { return patchExpectation(srv, id, `{"mock":"`+source+`","delay_ms":2}`) },
+				func() *http.Response { return patchExpectation(srv, id, `{"delay_ms":3}`) },
+			} {
+				resp := save()
+				require.Equal(t, http.StatusOK, resp.StatusCode)
+				require.NoError(t, resp.Body.Close())
+
+				got, err := store.GetExpectation(id)
+				require.NoError(t, err)
+				require.Equal(t, "@startup text", got.MockResponse)
+				require.Equal(t, source, store.DumpAvailableExpectations()[0].MockResponse)
+			}
+		})
+	}
+}
+
+func Test_serveProxy_atResponseIsNotReadAsFile(t *testing.T) {
+	secret := filepath.Join(t.TempDir(), "secret.txt")
+	require.NoError(t, os.WriteFile(secret, []byte("TOP-SECRET"), 0o600))
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("@" + secret))
+	}))
+	t.Cleanup(upstream.Close)
+
 	store := expectations.NewStore()
 	srv := &Server{store: store}
-	path := filepath.Join(t.TempDir(), "r.json")
-	require.NoError(t, os.WriteFile(path, []byte("hi"), 0o600))
-	exp := &models.Expectation{MockResponse: "@" + path}
-	require.NoError(t, store.AddExpectation(exp))
-	require.NoError(t, os.Remove(path))
-
-	// Re-saving the unchanged file reference is allowed, but the file is gone.
-	requireBadRequest(t, putExpectation(srv, exp.ID.String(), `{"mock":"@`+path+`"}`), "no such file")
+	srv.SetProxyTarget(upstream.URL)
+	for range 2 {
+		w := httptest.NewRecorder()
+		srv.ServeMocks(w, httptest.NewRequest(http.MethodGet, "/up", nil))
+		require.Equal(t, "@"+secret, w.Body.String())
+	}
+	require.Empty(t, store.DumpAvailableExpectations()) // reloading an export would read the text as a path
 }
 
 func TestServer_ExportedExpectationCanBeReposted(t *testing.T) {
@@ -628,9 +664,10 @@ func TestServer_ReplaceExpectationsHandler(t *testing.T) {
 		mockFile := filepath.Join(t.TempDir(), "mock.txt")
 		require.NoError(t, os.WriteFile(mockFile, []byte("from-file"), 0o600))
 		require.NoError(t, store.AddExpectation(&models.Expectation{
-			Method:       strPtr("GET"),
-			Path:         strPtr("/file"),
-			MockResponse: "@" + mockFile,
+			Method:             strPtr("GET"),
+			Path:               strPtr("/file"),
+			MockResponse:       "from-file",
+			FileSourceOriginal: "@" + mockFile,
 		}))
 
 		body := `[{"method":"GET","path":"/api","status":200,"mock":"ok"}]`

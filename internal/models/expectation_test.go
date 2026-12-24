@@ -2,7 +2,6 @@ package models
 
 import (
 	"net/http"
-	"os"
 	"testing"
 
 	"github.com/google/uuid"
@@ -693,47 +692,6 @@ func TestExpectation_String(t *testing.T) {
 			require.Equal(t, tt.expected, result)
 		})
 	}
-}
-
-func TestExpectation_CheckMockResponse(t *testing.T) {
-	t.Run("no @ prefix", func(t *testing.T) {
-		e := &Expectation{
-			MockResponse: "simple response",
-		}
-		err := e.CheckMockResponse()
-		require.NoError(t, err)
-		require.Equal(t, "simple response", e.MockResponse)
-	})
-
-	t.Run("valid file", func(t *testing.T) {
-		content := "file content"
-		tmpfile, err := os.CreateTemp("", "mock_response_*.txt")
-		require.NoError(t, err)
-		defer os.Remove(tmpfile.Name()) //nolint:errcheck
-
-		_, err = tmpfile.WriteString(content)
-		require.NoError(t, err)
-		err = tmpfile.Close()
-		require.NoError(t, err)
-
-		originalPath := "@" + tmpfile.Name()
-		e := &Expectation{
-			MockResponse: originalPath,
-		}
-		err = e.CheckMockResponse()
-		require.NoError(t, err)
-		require.Equal(t, content, e.MockResponse)
-		require.Equal(t, originalPath, e.FileSourceOriginal)
-	})
-
-	t.Run("non-existent file", func(t *testing.T) {
-		e := &Expectation{
-			MockResponse: "@non_existent_file.txt",
-		}
-		err := e.CheckMockResponse()
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "reading mock response file")
-	})
 }
 
 func TestExpectation_CreateID(t *testing.T) {

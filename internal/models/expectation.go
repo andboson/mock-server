@@ -7,7 +7,6 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -158,7 +157,7 @@ func (p *ExpectationPatch) ApplyTo(e *Expectation) {
 	}
 	if p.MockResponse != nil {
 		e.MockResponse = *p.MockResponse
-		e.FileSourceOriginal = "" // CheckMockResponse reloads a @file source
+		e.FileSourceOriginal = ""
 	}
 	if p.DelayMS != nil {
 		e.DelayMS = *p.DelayMS
@@ -211,22 +210,6 @@ func (e *Expectation) IncrementMatchedCount() {
 
 func (e *Expectation) CreateID() {
 	e.ID = uuid.New()
-}
-
-// CheckMockResponse checks if MockResponse contains @ in it and tries to load the file content.
-func (e *Expectation) CheckMockResponse() error {
-	if strings.HasPrefix(e.MockResponse, "@") {
-		filePath := strings.TrimPrefix(e.MockResponse, "@")
-		data, err := os.ReadFile(filePath)
-		if err != nil {
-			return fmt.Errorf("reading mock response file: %w", err)
-		}
-
-		e.FileSourceOriginal = e.MockResponse
-		e.MockResponse = string(data)
-	}
-
-	return nil
 }
 
 // Compile prepares the regular expressions for the Path and Request fields and

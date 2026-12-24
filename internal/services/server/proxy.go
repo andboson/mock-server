@@ -257,7 +257,7 @@ func decodeBody(encoding string, data []byte) (string, error) {
 	if !utf8.Valid(data) {
 		return "", fmt.Errorf("%w: the body is not text", errNotRecordable)
 	}
-	// The store would load a leading "@" as a local file, letting the upstream read files here.
+	// An exported config would read a leading "@" as a file path.
 	if bytes.HasPrefix(data, []byte("@")) {
 		return "", fmt.Errorf("%w: the body starts with \"@\"", errNotRecordable)
 	}

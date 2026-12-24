@@ -22,6 +22,9 @@ const maxWaiters = 64
 // as opposed to failures of the store itself.
 var ErrInvalidExpectation = errors.New("invalid expectation")
 
+// errFileMock marks a "@..." mock sent through the API that is not the expectation's own file source.
+var errFileMock = fmt.Errorf("%w: file-based mock responses cannot be set via the API", ErrInvalidExpectation)
+
 var (
 	// ErrExpectationNotFound marks an operation on an expectation that does not
 	// exist; for waits, it also marks an expectation removed, cleared or replaced
@@ -52,7 +55,7 @@ func NewStore() *Store {
 	}
 }
 
-// prepare validates e's matching fields and loads its file-based mock response.
+// prepare validates e and compiles its matching fields. It never reads files: a "@..." mock is plain text here.
 func prepare(e *models.Expectation) error {
 	if e.DelayMS < 0 || e.DelayMS > models.MaxDelayMS {
 		return fmt.Errorf("%w: delay_ms must be between 0 and %d", ErrInvalidExpectation, models.MaxDelayMS)
@@ -81,10 +84,6 @@ func prepare(e *models.Expectation) error {
 
 	if err := e.Compile(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidExpectation, err)
-	}
-
-	if err := e.CheckMockResponse(); err != nil {
-		return fmt.Errorf("%w: failed to check mock response: %w", ErrInvalidExpectation, err)
 	}
 
 	return nil
@@ -165,6 +164,12 @@ func (s *Store) UpdateExpectation(id string, updated *models.Expectation) error 
 
 	for i, e := range s.expectations {
 		if e.ID.String() == id {
+			if strings.HasPrefix(updated.MockResponse, "@") {
+				if e.FileSourceOriginal != updated.MockResponse {
+					return errFileMock
+				}
+				updated.FileSourceOriginal, updated.MockResponse = e.FileSourceOriginal, e.MockResponse // content loaded at startup
+			}
 			if err := prepare(updated); err != nil {
 				return err
 			}
@@ -190,12 +195,14 @@ func (s *Store) PatchExpectation(id string, patch *models.ExpectationPatch) erro
 
 	for i, e := range s.expectations {
 		if e.ID.String() == id {
-			if m := patch.MockResponse; m != nil && strings.HasPrefix(*m, "@") && e.FileSourceOriginal != *m {
-				return fmt.Errorf("%w: file-based mock responses cannot be set via the API", ErrInvalidExpectation)
-			}
-
 			merged := *e // copies the ID and matched count, which ApplyTo leaves alone
 			patch.ApplyTo(&merged)
+			if m := patch.MockResponse; m != nil && strings.HasPrefix(*m, "@") {
+				if e.FileSourceOriginal != *m {
+					return errFileMock
+				}
+				merged.FileSourceOriginal, merged.MockResponse = e.FileSourceOriginal, e.MockResponse // content loaded at startup
+			}
 			if err := prepare(&merged); err != nil {
 				return err
 			}
