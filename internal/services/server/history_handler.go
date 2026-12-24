@@ -19,8 +19,8 @@ import (
 // recorded strictly after it) and wait (a Go duration): with wait, the call
 // blocks until an entry strictly after since is recorded (since absent: after
 // the request was received), or answers 200 with the X-Mock-Server: timed-out
-// header and the entries so far - an empty array then means no request
-// was recorded. Unknown params are rejected with 400.
+// header and the entries so far - an empty array then means the history
+// holds no request that arrived in the window. Unknown params are rejected with 400.
 func (h *Server) GetHistoryHandler(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	for name := range q {
