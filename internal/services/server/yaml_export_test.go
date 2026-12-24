@@ -29,7 +29,7 @@ const yamlExportFixture = `[
   "request_headers": {"X-Any": "*", "X-Re": "re:^v\\d+$", "X-Off": "", "yes": "null", "<<": "2024-01-01"},
   "status": 503,
   "headers": {"Content-Type": "application/json; q=1", "X-Odd": "{[&*!|>%@"},
-  "mock": "nel\u0085ls\u2028ps\u2029del\u007fc1\u009fbom\ufeffend\uffff nul\u0000 emoji 😀\n",
+  "mock": "nel\u0085ls\u2028ps\u2029del\u007fc1\u009fbom\ufeffend\uffff\ufffe nul\u0000 emoji 😀\n",
   "delay_ms": 5,
   "error_rate": 50,
   "seed": 9007199254740993,
@@ -38,7 +38,7 @@ const yamlExportFixture = `[
 },
 {
   "method": "",
-  "request_json": {"id": 9007199254740993, "ratio": 0.1, "big": 1e+30, "emoji": "\ud83d\ude00", "slash": "a\/b", "sep": "a b", "list": [null, true, "true", "1", {}, []], "<<": {"a": null}},
+  "request_json": {"id": 9007199254740993, "ratio": 0.1, "big": 1e+30, "emoji": "\ud83d\ude00", "slash": "a\/b", "sep": "a b","lone": "\ud800 x \udfff \\ud800",  "list": [null, true, "true", "1", {}, []], "<<": {"a": null}},
   "status": 200,
   "headers": {},
   "mock": "not a file: x@y"
@@ -47,16 +47,35 @@ const yamlExportFixture = `[
 {"status": 200, "mock": "BIG"}
 ]`
 
-// convertWithNode runs the export code of the rendered dashboard page on an API response.
-func convertWithNode(t *testing.T, apiResponse string) []byte {
+// Stubs for what the export code calls in the page. Like jQuery, $.get parses a
+// JSON response unless the caller asks for text.
+const yamlExportStubs = `
+var response = require('fs').readFileSync(0, 'utf8');
+var $ = {get: function(url, done, type) {
+    done(type === 'text' ? response : JSON.parse(response));
+    return {fail: function() {}};
+}};
+function showFlash() {}
+function getTimestamp() {}
+function downloadFile(content) { process.stdout.write(content); }
+`
+
+// exportWithNode runs the YAML export of the rendered dashboard page on an API response.
+func exportWithNode(t *testing.T, apiResponse string) []byte {
 	t.Helper()
 
+	unavailable := func(reason string) {
+		if os.Getenv("CI") != "" {
+			t.Fatal(reason + ", which is required to test the dashboard's YAML export")
+		}
+		t.Skip(reason)
+	}
 	node, err := exec.LookPath("node")
 	if err != nil {
-		if os.Getenv("CI") != "" {
-			t.Fatal("node is required to test the dashboard's YAML export")
-		}
-		t.Skip("node is not installed")
+		unavailable("node is not installed")
+	}
+	if exec.CommandContext(t.Context(), node, "-e", "process.exit(JSON.rawJSON ? 0 : 1)").Run() != nil {
+		unavailable("node has no JSON.rawJSON")
 	}
 
 	tpls, err := templates.NewTemplates()
@@ -64,13 +83,13 @@ func convertWithNode(t *testing.T, apiResponse string) []byte {
 	var page strings.Builder
 	require.NoError(t, tpls.Tpls.ExecuteTemplate(&page, "expectations.tmpl", nil))
 
-	_, code, found := strings.Cut(page.String(), "function convertToYAML(")
+	_, code, found := strings.Cut(page.String(), "function exportExpectations(")
 	require.True(t, found)
 	code, _, found = strings.Cut(code, "function downloadFile(")
 	require.True(t, found)
 
-	cmd := exec.Command(node, "-e", "function convertToYAML("+code+
-		"\nprocess.stdout.write(convertToYAML(require('fs').readFileSync(0, 'utf8')))")
+	cmd := exec.CommandContext(t.Context(), node, "-e",
+		yamlExportStubs+"function exportExpectations("+code+"\nexportExpectations('yaml')")
 	cmd.Stdin = strings.NewReader(apiResponse)
 	cmd.Stderr = os.Stderr
 	out, err := cmd.Output()
@@ -83,7 +102,7 @@ func apiExpectations(t *testing.T, store *expectations.Store) string {
 	t.Helper()
 
 	rr := httptest.NewRecorder()
-	(&Server{store: store}).GetAllExpectationsHandler(rr, httptest.NewRequest(http.MethodGet, "/api/expectations", nil))
+	(&Server{store: store}).GetAllExpectationsHandler(rr, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/expectations", nil))
 	require.Equal(t, http.StatusOK, rr.Code)
 
 	return rr.Body.String()
@@ -106,12 +125,12 @@ func TestServer_DashboardYAMLExport_RoundTrip(t *testing.T) {
 	rr := httptest.NewRecorder()
 	body := strings.Replace(yamlExportFixture, "BIG", strings.Repeat(`big \"line\"\n`, 200_000), 1)
 	(&Server{store: store}).ReplaceExpectationsHandler(rr,
-		httptest.NewRequest(http.MethodPut, "/api/expectations", strings.NewReader(body)))
+		httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/api/expectations", strings.NewReader(body)))
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	exported := apiExpectations(t, store)
 
 	file := filepath.Join(t.TempDir(), "export.yaml")
-	require.NoError(t, os.WriteFile(file, convertWithNode(t, exported), 0o600))
+	require.NoError(t, os.WriteFile(file, exportWithNode(t, exported), 0o600))
 	t.Setenv("EXPECTATIONS_FILE", file)
 	t.Setenv("EXPECTATIONS_CONFIG_JSON", "")
 	t.Setenv("MOCK_FILES_DIR", "")

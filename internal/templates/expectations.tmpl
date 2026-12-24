@@ -229,6 +229,11 @@ $(document).ready(function() {
             return typeof value === 'number' && JSON.rawJSON ? JSON.rawJSON(context.source) : value;
         });
         return JSON.stringify(expectations, null, 2)
+            // YAML rejects the escape of an unpaired surrogate; the server reads it as U+FFFD anyway.
+            // The first branch steps over an escaped backslash, so the text \\ud800 stays.
+            .replace(/(\\\\)|\\ud[89a-f][0-9a-f]{2}/g, function(match, backslash) {
+                return backslash || '\\ufffd';
+            })
             // YAML rejects these characters or reads them as line breaks
             .replace(/[\u007f-\u009f\u2028\u2029\ufeff\ufffe\uffff]/g, function(c) {
                 return '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4);
