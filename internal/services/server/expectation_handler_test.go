@@ -492,13 +492,15 @@ func Test_serveProxy_atResponseIsNotReadAsFile(t *testing.T) {
 	}))
 	t.Cleanup(upstream.Close)
 
-	srv := &Server{store: expectations.NewStore()}
+	store := expectations.NewStore()
+	srv := &Server{store: store}
 	srv.SetProxyTarget(upstream.URL)
 	for range 2 {
 		w := httptest.NewRecorder()
 		srv.ServeMocks(w, httptest.NewRequest(http.MethodGet, "/up", nil))
 		require.Equal(t, "@"+secret, w.Body.String())
 	}
+	require.Empty(t, store.DumpAvailableExpectations()) // reloading an export would read the text as a path
 }
 
 func TestServer_ExportedExpectationCanBeReposted(t *testing.T) {

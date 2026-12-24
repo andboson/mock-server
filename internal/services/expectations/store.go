@@ -22,8 +22,8 @@ const maxWaiters = 64
 // as opposed to failures of the store itself.
 var ErrInvalidExpectation = errors.New("invalid expectation")
 
-// ErrFileMock marks a "@..." mock sent through the API that is not the expectation's own file source.
-var ErrFileMock = fmt.Errorf("%w: file-based mock responses cannot be set via the API", ErrInvalidExpectation)
+// errFileMock marks a "@..." mock sent through the API that is not the expectation's own file source.
+var errFileMock = fmt.Errorf("%w: file-based mock responses cannot be set via the API", ErrInvalidExpectation)
 
 var (
 	// ErrExpectationNotFound marks an operation on an expectation that does not
@@ -166,7 +166,7 @@ func (s *Store) UpdateExpectation(id string, updated *models.Expectation) error 
 		if e.ID.String() == id {
 			if strings.HasPrefix(updated.MockResponse, "@") {
 				if e.FileSourceOriginal != updated.MockResponse {
-					return ErrFileMock
+					return errFileMock
 				}
 				updated.FileSourceOriginal, updated.MockResponse = e.FileSourceOriginal, e.MockResponse // content loaded at startup
 			}
@@ -199,7 +199,7 @@ func (s *Store) PatchExpectation(id string, patch *models.ExpectationPatch) erro
 			patch.ApplyTo(&merged)
 			if m := patch.MockResponse; m != nil && strings.HasPrefix(*m, "@") {
 				if e.FileSourceOriginal != *m {
-					return ErrFileMock
+					return errFileMock
 				}
 				merged.FileSourceOriginal, merged.MockResponse = e.FileSourceOriginal, e.MockResponse // content loaded at startup
 			}

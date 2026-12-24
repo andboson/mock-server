@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -143,5 +144,19 @@ func Test_NewConfig_sampleConfigs(t *testing.T) {
 	c, err := NewConfig()
 	require.NoError(t, err)
 	require.Len(t, c.Expectations(), 6)
-	// expectations.yaml names /app/data, where docker-compose.yaml mounts the folder; the Docker run covers it
+
+	// expectations.yaml names /app/data, where docker-compose.yaml mounts the folder.
+	sample, err := os.ReadFile("internal/testdata/expectations.yaml")
+	require.NoError(t, err)
+	response, err := os.ReadFile("internal/testdata/test_response.json")
+	require.NoError(t, err)
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "test_response.json"), response, 0o600))
+	file := filepath.Join(dir, "expectations.yaml")
+	require.NoError(t, os.WriteFile(file, bytes.ReplaceAll(sample, []byte("/app/data"), []byte(dir)), 0o600))
+	t.Setenv(expectationsFile, file)
+
+	c, err = NewConfig()
+	require.NoError(t, err)
+	require.Len(t, c.Expectations(), 6)
 }

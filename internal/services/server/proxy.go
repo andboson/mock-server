@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -138,7 +139,12 @@ func (s *Server) serveProxy(w http.ResponseWriter, r *http.Request, bodyBytes []
 	}
 	exp.ResponseHeaders = savedHeaders(resp.Header)
 
-	if err := s.store.AddExpectation(exp); err != nil {
+	if strings.HasPrefix(exp.MockResponse, "@") {
+		err = errAtResponse
+	} else {
+		err = s.store.AddExpectation(exp)
+	}
+	if err != nil {
 		log.Printf("proxy: saving recorded expectation failed: %v", err)
 		if item != nil {
 			s.store.AddHistory(*item)
@@ -162,6 +168,9 @@ func (s *Server) proxyFailed(w http.ResponseWriter, item *models.HistoryItem) {
 	}
 	http.Error(w, "mock-server: proxy upstream error", http.StatusBadGateway)
 }
+
+// errAtResponse marks a response that an exported config would read as a file path.
+var errAtResponse = errors.New(`response body starts with "@"`)
 
 // savedHeaders maps upstream response headers for storage: hop-by-hop headers
 // and Content-Length are dropped, redacted names become [REDACTED].
