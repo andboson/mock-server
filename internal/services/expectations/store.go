@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/andboson/mock-server/internal/models"
+	"github.com/andboson/mock-server/v2/internal/models"
 
 	"github.com/google/uuid"
 )

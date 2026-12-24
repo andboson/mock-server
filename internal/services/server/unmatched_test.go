@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/andboson/mock-server/internal/models"
-	"github.com/andboson/mock-server/internal/services/expectations"
+	"github.com/andboson/mock-server/v2/internal/models"
+	"github.com/andboson/mock-server/v2/internal/services/expectations"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

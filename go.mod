@@ -1,4 +1,4 @@
-module github.com/andboson/mock-server
+module github.com/andboson/mock-server/v2
 
 go 1.27.3
 

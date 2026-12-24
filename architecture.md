@@ -14,7 +14,7 @@ A single-binary, in-memory HTTP mock server (Go, `net/http` only, no framework).
 | `internal/services/expectations` | `Store`: in-memory expectations + history behind one `sync.RWMutex` |
 | `internal/services/server` | HTTP handlers: management API, mock serving, UI pages |
 | `internal/templates` | `//go:embed *.tmpl`: `index.tmpl` (history dashboard), `expectations.tmpl` (management UI, jQuery calling the API) |
-| `pkg/client` | Public Go client for the API (same root module, tagged `v1.x`; README pins `@v1.4.0`) |
+| `pkg/client` | Public Go client for the API (same root module, `github.com/andboson/mock-server/v2`) |
 | `internal/services/server/openapi.yaml` | Hand-written API spec, served at `GET /openapi.yaml` |
 | `internal/testdata` | Sample expectations (JSON/YAML) used by tests, README and docker-compose |
 
@@ -65,7 +65,7 @@ The catch-all serves the dashboard only when `RequestURI == "/"` exactly and met
 
 ## Data model
 
-- `Expectation`: `ID` (uuid, generated), `MatchedCount` (`json:"-"`, so **not** in any JSON output), `Method/Path/Request` (`*string`), `StatusCode`, `ResponseHeaders`, `MockResponse`, `FileSourceOriginal` (internal: the `@path` string when file-backed).
+- `Expectation`: `ID` (uuid, generated), `MatchedCount` (`matched_count` in JSON, never loaded from YAML), `Method/Path/Request` (`*string`), `StatusCode`, `ResponseHeaders`, `MockResponse`, `FileSourceOriginal` (internal: the `@path` string when file-backed).
 - `HistoryItem` embeds `http.Request` plus original body, mock body, dump, cURL, matched flag, expectation ID, date. `HistoryEntry` is its JSON view (`Entry()`); `pkg/client.HistoryEntry` mirrors it by hand.
 - `@file` mocks: `CheckMockResponse` reads the file at add/update time and stores the content in `MockResponse`; `DumpAvailableExpectations` substitutes the `@path` back for display/export. The API rejects `@...` mocks (arbitrary file read) except a PUT that re-sends the expectation's existing `FileSourceOriginal`.
 
@@ -79,9 +79,7 @@ The catch-all serves the dashboard only when `RequestURI == "/"` exactly and met
 
 ## Keeping the API surface in sync
 
-The API shape is described in four places that are updated by hand: handlers (`internal/services/server`), `internal/services/server/openapi.yaml`, `pkg/client` (+ its README section), and `README.md`. Change all four together. Route-level drift (a registered route the spec omits, or a spec operation with no route) and client-method drift by name (a spec operation with no `pkg/client` method, or vice versa) are caught by the contract tests in `internal/services/server/contract_test.go`. The method-to-operation map there is written by hand: the tests do not check which request a client method actually sends. Known drift today:
-
-- README and the client's `Expectation.MatchedCount` say `GET /api/expectations` includes `matched_count`, but the field is `json:"-"`, so it is never emitted (the client always reads `0`). Only the server-rendered `expectations.tmpl` card shows it; the UI's own JS reads `/api/expectations` only to populate the edit form.
+The API shape is described in four places that are updated by hand: handlers (`internal/services/server`), `internal/services/server/openapi.yaml`, `pkg/client` (+ its README section), and `README.md`. Change all four together. Route-level drift (a registered route the spec omits, or a spec operation with no route) and client-method drift by name (a spec operation with no `pkg/client` method, or vice versa) are caught by the contract tests in `internal/services/server/contract_test.go`. The method-to-operation map there is written by hand: the tests do not check which request a client method actually sends.
 
 ## Build, test, CI, release
 

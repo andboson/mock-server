@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/andboson/mock-server/internal/models"
-	"github.com/andboson/mock-server/internal/services/expectations"
-	"github.com/andboson/mock-server/internal/templates"
+	"github.com/andboson/mock-server/v2/internal/models"
+	"github.com/andboson/mock-server/v2/internal/services/expectations"
+	"github.com/andboson/mock-server/v2/internal/templates"
 
 	"github.com/stretchr/testify/require"
 )

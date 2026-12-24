@@ -7,7 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0-rc.1] - 2026-12-24
+
 ### Added
+- `GET /healthz` returns `200` while the server is serving
+- Record/proxy mode: with `PROXY_TARGET` set, unmatched requests are forwarded to that upstream and the response is saved as a new expectation; off by default
+- Fault injection on an expectation: `error_rate` with an optional `seed`, `retry_after` on `503` responses, and `stream_chunks` to write the body in flushed chunks
+- CORS headers on `/api/*` responses, including preflights; `CORS_ALLOW_ORIGIN` sets the allowed origin (default `*`)
+- `GET /api/history?wait=<duration>` blocks until a request arrives, or confirms that none did with the `X-Mock-Server: timed-out` header; client method `WaitForHistory(ctx, filter, timeout)`
+- `POST /api/expectation` accepts a caller-supplied `id` (UUID); an existing ID is replaced in place and answers `200`
 - `GET /openapi.yaml` serves the OpenAPI 3.0 spec, embedded at build time from `internal/services/server/openapi.yaml`, so a client pointed only at a running URL can discover the API
 - Optional `delay_ms` (0–60000) on an expectation delays the response to simulate slow upstreams; out-of-range values are rejected with `400`
 - `GET /api/history` returns received requests as JSON (with the matched `expectation_id`)
@@ -25,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Client method `PatchExpectation(ctx, id, patch)` sends the merge via `ExpectationPatch`; `nil` fields are left out of the request
 
 ### Changed
+- **Breaking:** the Go module path is now `github.com/andboson/mock-server/v2`; import the client from `github.com/andboson/mock-server/v2/pkg/client`
+- **Breaking:** `/healthz` and `/openapi.yaml` are served by the server and can no longer be mocked, and unmatched requests under `/api/` are no longer recorded in the history
 - **Breaking:** when several expectations match, the newest one wins (it was the first); config-loaded expectations count in load order, and the 404 near-miss list is now newest first
 - **Breaking:** an unmatched request now gets a plain-text `404` body (it was empty) and an `X-Mock-Server: unmatched` header, listing up to 5 near-miss expectations (method and path match, body or headers do not) by `id`
 - `/api/history` and `DELETE /api/expectations` are now reserved API routes and can no longer be mocked
