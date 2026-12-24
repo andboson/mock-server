@@ -1,9 +1,11 @@
 package server
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -484,31 +486,68 @@ var strictBodyEndpoints = []struct {
 const strictBodyID = "11111111-1111-1111-1111-111111111111"
 
 func Test_decodeStrict_refusedBodyChangesNothing(t *testing.T) {
-	const object = `{"id":"` + strictBodyID + `","path":"/new","mock":"new"}`
-	tooBig := strings.Repeat(" ", maxRequestBodyBytes)
-
-	tests := []struct {
-		name, object, suffix, want string
-		status                     int
-	}{
-		{"text after the value", object, ` garbage`, "unexpected data after the JSON value", http.StatusBadRequest},
-		{"second value", object, ` {}`, "unexpected data after the JSON value", http.StatusBadRequest},
-		{"stray bracket", object, `]`, "unexpected data after the JSON value", http.StatusBadRequest},
-		{"stray brace", object, ` }`, "unexpected data after the JSON value", http.StatusBadRequest},
-		{"value over the limit", `{"mock":"` + tooBig + `"}`, "", "Request body too large", http.StatusRequestEntityTooLarge},
-		{"whitespace over the limit", object, tooBig, "Request body too large", http.StatusRequestEntityTooLarge},
-	}
+	const (
+		object   = `{"id":"` + strictBodyID + `","path":"/new","mock":"new"}`
+		trailing = "unexpected data after the JSON value"
+		tooLarge = "Request body too large"
+	)
 
 	for _, ep := range strictBodyEndpoints {
+		body := ep.wrap(object)
+		overLimit := maxRequestBodyBytes + 1 - len(body)
+		tests := []struct {
+			name, body, want string
+			status           int
+		}{
+			{"text after the value", body + ` garbage`, trailing, http.StatusBadRequest},
+			{"second value", body + ` {}`, trailing, http.StatusBadRequest},
+			{"truncated second value", body + ` tru`, trailing, http.StatusBadRequest},
+			{"stray bracket", body + `]`, trailing, http.StatusBadRequest},
+			{"stray brace", body + ` }`, trailing, http.StatusBadRequest},
+			{"value one byte over the limit", ep.wrap(strings.Replace(object, `"new"`, `"new`+strings.Repeat("x", overLimit)+`"`, 1)), tooLarge, http.StatusRequestEntityTooLarge},
+			{"whitespace one byte over the limit", body + strings.Repeat(" ", overLimit), tooLarge, http.StatusRequestEntityTooLarge},
+		}
+
+		for _, tt := range tests {
+			t.Run(ep.name+" "+tt.name, func(t *testing.T) {
+				t.Parallel()
+				srv, store := newTestServer(t)
+				require.NoError(t, store.AddExpectation(&models.Expectation{ID: uuid.MustParse(strictBodyID), Path: new("/old"), MockResponse: "old"}))
+				before := store.DumpAvailableExpectations()
+
+				resp := do(srv, ep.method, ep.path, tt.body)
+				require.Equal(t, tt.status, resp.Code)
+				require.Contains(t, resp.Body.String(), tt.want)
+				require.Equal(t, before, store.DumpAvailableExpectations())
+			})
+		}
+	}
+}
+
+func Test_decodeStrict_readErrorAfterValue(t *testing.T) {
+	const object = `{"path":"/new","mock":"new"}`
+
+	for _, ep := range strictBodyEndpoints {
+		body := ep.wrap(object)
+		tests := []struct{ name, rest, want string }{
+			{"cut connection", fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(body)+10, body), "unexpected EOF"},
+			{"malformed chunk", fmt.Sprintf("Transfer-Encoding: chunked\r\n\r\n%x\r\n%s\r\nzz\r\n", len(body), body), "invalid byte in chunk length"},
+		}
+
 		for _, tt := range tests {
 			t.Run(ep.name+" "+tt.name, func(t *testing.T) {
 				srv, store := newTestServer(t)
 				require.NoError(t, store.AddExpectation(&models.Expectation{ID: uuid.MustParse(strictBodyID), Path: new("/old"), MockResponse: "old"}))
 				before := store.DumpAvailableExpectations()
 
-				resp := do(srv, ep.method, ep.path, ep.wrap(tt.object)+tt.suffix)
-				require.Equal(t, tt.status, resp.Code)
-				require.Contains(t, resp.Body.String(), tt.want)
+				raw := fmt.Sprintf("%s %s HTTP/1.1\r\nHost: localhost\r\n%s", ep.method, ep.path, tt.rest)
+				req, err := http.ReadRequest(bufio.NewReader(strings.NewReader(raw)))
+				require.NoError(t, err)
+
+				resp := httptest.NewRecorder()
+				srv.server.Handler.ServeHTTP(resp, req)
+				require.Equal(t, http.StatusBadRequest, resp.Code)
+				require.Contains(t, resp.Body.String(), "Invalid request body: "+tt.want)
 				require.Equal(t, before, store.DumpAvailableExpectations())
 			})
 		}
@@ -529,6 +568,7 @@ func Test_decodeStrict_acceptedBody(t *testing.T) {
 
 		for _, tt := range tests {
 			t.Run(ep.name+" "+tt.name, func(t *testing.T) {
+				t.Parallel()
 				srv, store := newTestServer(t)
 				require.NoError(t, store.AddExpectation(&models.Expectation{ID: uuid.MustParse(strictBodyID), Path: new("/old"), MockResponse: "old"}))
 

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,21 +27,27 @@ var (
 
 // decodeStrict decodes the request body into v, rejecting unknown fields, data after the value and a body over the limit.
 func decodeStrict(w http.ResponseWriter, r *http.Request, v any) error {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequestBodyBytes))
+	body := http.MaxBytesReader(w, r.Body, maxRequestBodyBytes)
+	dec := json.NewDecoder(body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		return err
 	}
 
-	_, err := dec.Token()
-	if errors.Is(err, io.EOF) {
-		return nil
+	// The decoder returns io.ErrUnexpectedEOF for both truncated JSON and a cut connection, so read the rest directly.
+	rest := io.MultiReader(dec.Buffered(), body)
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := rest.Read(buf)
+		switch {
+		case len(bytes.TrimLeft(buf[:n], " \t\r\n")) > 0:
+			return errTrailingData
+		case errors.Is(err, io.EOF):
+			return nil
+		case err != nil:
+			return err
+		}
 	}
-	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-		return err
-	}
-
-	return errTrailingData
 }
 
 // writeDecodeError answers 413 for a body over the limit and 400 with the reason for any other decoding error.
