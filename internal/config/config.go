@@ -1,14 +1,19 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/andboson/mock-server/v2/internal/models"
 
 	"gopkg.in/yaml.v2"
+	yamlv3 "gopkg.in/yaml.v3"
 )
 
 const (
@@ -16,6 +21,12 @@ const (
 	expectationsFile   = "EXPECTATIONS_FILE"
 	proxyTargetEnv     = "PROXY_TARGET"
 	corsAllowOriginEnv = "CORS_ALLOW_ORIGIN"
+)
+
+var (
+	errUnsupportedExtension = errors.New("unsupported extension: use .json, .yaml or .yml")
+	errEmptyJSON            = errors.New("empty JSON: expected an array of expectations")
+	errTrailingData         = errors.New("unexpected data after the JSON array")
 )
 
 type Config struct {
@@ -32,14 +43,14 @@ func NewConfig() (*Config, error) {
 	expectationsDataFile := os.Getenv(expectationsFile)
 	if expectationsDataFile != "" {
 		if err := c.LoadExpectationsFromFile(expectationsDataFile); err != nil {
-			return nil, fmt.Errorf("loading expectations from file: %w", err)
+			return nil, fmt.Errorf("loading %s: %w", expectationsFile, err)
 		}
 	}
 
 	expectationsData := os.Getenv(expectationsConfig)
 	if expectationsData != "" {
 		if err := c.ParseExpectations([]byte(expectationsData)); err != nil {
-			return nil, fmt.Errorf("parsing expectations from env: %w", err)
+			return nil, fmt.Errorf("parsing %s: %w", expectationsConfig, err)
 		}
 	}
 
@@ -65,17 +76,19 @@ func (c *Config) Expectations() []models.Expectation {
 	return c.expectations
 }
 
+// ParseExpectations appends the expectations of a JSON array.
 func (ec *Config) ParseExpectations(data []byte) error {
-	var expectations []models.Expectation
-	err := json.Unmarshal(data, &expectations)
+	expectations, err := decodeJSON(data)
 	if err != nil {
-		return fmt.Errorf("unmarshaling expectations: %w", err)
+		return err
 	}
 
 	ec.expectations = append(ec.expectations, expectations...)
+
 	return nil
 }
 
+// LoadExpectationsFromFile appends the expectations of a JSON or YAML file, chosen by its extension.
 func (ec *Config) LoadExpectationsFromFile(fileName string) error {
 	data, err := os.ReadFile(fileName)
 	if err != nil {
@@ -84,18 +97,55 @@ func (ec *Config) LoadExpectationsFromFile(fileName string) error {
 
 	var expectations []models.Expectation
 
-	if strings.HasSuffix(fileName, ".yaml") || strings.HasSuffix(fileName, ".yml") {
-		if err := yaml.Unmarshal(data, &expectations); err != nil {
-			return fmt.Errorf("loading expectations from file: %w", err)
+	switch strings.ToLower(filepath.Ext(fileName)) {
+	case ".yaml", ".yml":
+		if err = checkYAML(data); err == nil {
+			err = yaml.Unmarshal(data, &expectations)
 		}
+	case ".json":
+		expectations, err = decodeJSON(data)
+	default:
+		err = errUnsupportedExtension
 	}
-
-	if strings.HasSuffix(fileName, ".json") {
-		if err := json.Unmarshal(data, &expectations); err != nil {
-			return fmt.Errorf("loading expectations from file: %w", err)
-		}
+	if err != nil {
+		return fmt.Errorf("expectations file %s: %w", fileName, err)
 	}
 
 	ec.expectations = append(ec.expectations, expectations...)
+
 	return nil
+}
+
+// checkYAML rejects unknown fields and repeated keys. It uses yaml.v3 because the strict mode of yaml.v2 also
+// refuses overriding a merged key; values are still read by yaml.v2, as yaml.v3 reads dates and yes/no differently.
+func checkYAML(data []byte) error {
+	dec := yamlv3.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+
+	var discard []models.Expectation
+	if err := dec.Decode(&discard); err != nil && !errors.Is(err, io.EOF) { // EOF: an empty file holds no expectations
+		return fmt.Errorf("decoding YAML: %w", err)
+	}
+
+	return nil
+}
+
+// decodeJSON decodes one JSON array of expectations, rejecting unknown fields and anything after it.
+func decodeJSON(data []byte) ([]models.Expectation, error) {
+	if len(bytes.TrimSpace(data)) == 0 {
+		return nil, errEmptyJSON
+	}
+
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+
+	var expectations []models.Expectation
+	if err := dec.Decode(&expectations); err != nil {
+		return nil, fmt.Errorf("decoding JSON: %w", err)
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, errTrailingData
+	}
+
+	return expectations, nil
 }

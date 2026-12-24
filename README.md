@@ -31,6 +31,8 @@ The server is configured using Environment Variables:
 | `PROXY_TARGET` | Base URL of a real upstream (e.g., `https://api.example.com`). When set, unmatched requests are forwarded to it and the response is recorded as a new expectation. Off when unset. See [Record/Proxy mode](#recordproxy-mode). | - |
 | `CORS_ALLOW_ORIGIN` | `Access-Control-Allow-Origin` value sent on `/api/*` responses. Mock responses never get CORS headers. | `*` |
 
+The expectations file must end in `.json`, `.yaml` or `.yml`. The server refuses to start, with an error naming the source, when an expectation has an unknown field (for example `body` instead of `mock`), a YAML file repeats a key, or the file has another extension. The output of `GET /api/expectations` and the dashboard's JSON export load as they are: `id` is kept and `matched_count` starts at zero. The dashboard's YAML export leaves out some fields, such as `id`, `times` and `request_json`.
+
 Request bodies over 10 MiB are rejected with `413`.
 
 ### Expectation Format
