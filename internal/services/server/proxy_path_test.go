@@ -26,7 +26,6 @@ func TestServer_Proxy_EscapedPaths(t *testing.T) {
 	const (
 		saved    = iota // forwarded once, then replayed
 		notSaved        // forwarded every time
-		refused         // 502, the upstream is not called
 	)
 
 	tests := []struct {
@@ -47,25 +46,42 @@ func TestServer_Proxy_EscapedPaths(t *testing.T) {
 		{"/a%20b/", saved},
 		{"/a|b", saved},
 		{"/café%20menu", saved},
+		{"/users/a%40b.com", saved},
+		{"/a%3Bb", saved},
+		{"/a%28b%29", saved},
+		{"/a|(b)", saved},
+		{"/café(1)", saved},
+		{"/a|(b%29", saved},
+		{`/a"b%40c`, saved},
+		{"/a{b}^`<c>\\", saved},
+		{"/a#b", saved},
 		{"/a%2Fb", notSaved},
 		{"/a%2fb", notSaved},
 		{"/a%2F", notSaved},
 		{"/a/..%2Fb", notSaved},
 		{"/a%2F%2E%2E/b", notSaved},
-		{"/a%3Bb", notSaved},
-		{"/a%40b", notSaved},
-		{"/a%28b%29", notSaved},
-		{"/a|b%2Fc", refused},
-		{"/café%2f", refused},
-		{`/a"b%40c`, refused},
-		{"/a|(b)", refused},
+		{"/a|b%2Fc", notSaved},
+		{"/café%2f", notSaved},
+		{"/a\xff", notSaved},
 	}
 
 	// The keys are the path of PROXY_TARGET, the values what it puts in front of the forwarded path.
 	bases := map[string]string{"": "", "/base": "/base", "/base/": "/base", "/b%2Fc%20d": "/b%2Fc%20d"}
 
-	// What the client wrote is escaped on the way out only where HTTP needs it.
-	wire := map[string]string{"/a|b": "/a%7Cb", "/café%20menu": "/caf%C3%A9%20menu"}
+	// Only what a URL cannot carry is percent-encoded on the way out.
+	wire := map[string]string{
+		"/a|b":         "/a%7Cb",
+		"/café%20menu": "/caf%C3%A9%20menu",
+		"/a|(b)":       "/a%7C(b)",
+		"/café(1)":     "/caf%C3%A9(1)",
+		"/a|(b%29":     "/a%7C(b%29",
+		`/a"b%40c`:     "/a%22b%40c",
+		"/a{b}^`<c>\\": "/a%7Bb%7D%5E%60%3Cc%3E%5C",
+		"/a#b":         "/a%23b",
+		"/a|b%2Fc":     "/a%7Cb%2Fc",
+		"/café%2f":     "/caf%C3%A9%2f",
+		"/a\xff":       "/a%FF",
+	}
 
 	for base, prefix := range bases {
 		for _, tt := range tests {
@@ -74,15 +90,6 @@ func TestServer_Proxy_EscapedPaths(t *testing.T) {
 				srv, store := newProxyTestServer(t, url+base)
 
 				w := do(srv, http.MethodGet, tt.path+"?q=%2F", "")
-				if tt.want == refused {
-					require.Equal(t, http.StatusBadGateway, w.Code)
-					require.Equal(t, "mock-server: proxy cannot forward this path unchanged\n", w.Body.String())
-					require.Empty(t, *got)
-					require.Empty(t, store.DumpAvailableExpectations())
-
-					return
-				}
-
 				sent := tt.path
 				if s, ok := wire[sent]; ok {
 					sent = s
@@ -108,10 +115,24 @@ func TestServer_Proxy_EscapedSlashDoesNotAnswerSlash(t *testing.T) {
 	url, got := pathUpstream(t)
 	srv, _ := newProxyTestServer(t, url)
 
-	do(srv, http.MethodGet, "/a%2Fb", "")
-	do(srv, http.MethodGet, "/a/b", "")
+	for _, path := range []string{"/a%2Fb", "/a/b", "/café%2Fx", "/café/x"} {
+		do(srv, http.MethodGet, path, "")
+	}
 
-	require.Equal(t, []string{"/a%2Fb", "/a/b"}, *got)
+	require.Equal(t, []string{"/a%2Fb", "/a/b", "/caf%C3%A9%2Fx", "/caf%C3%A9/x"}, *got)
+}
+
+// ServeMux does not clean the path of a CONNECT request, so joining it to the target would.
+func TestServer_Proxy_PathThatJoiningWouldChangeIsRefused(t *testing.T) {
+	url, got := pathUpstream(t)
+	srv, store := newProxyTestServer(t, url+"/base")
+
+	w := do(srv, http.MethodConnect, "/a/../b", "")
+
+	require.Equal(t, http.StatusBadGateway, w.Code)
+	require.Equal(t, "mock-server: proxy cannot forward this path unchanged\n", w.Body.String())
+	require.Empty(t, *got)
+	require.Empty(t, store.DumpAvailableExpectations())
 }
 
 // A literal dot segment never reaches the proxy: ServeMux redirects it.
