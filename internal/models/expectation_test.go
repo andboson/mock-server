@@ -813,7 +813,7 @@ func TestExpectation_NearMiss(t *testing.T) {
 	}
 }
 
-func Test_Match_emptyBodyPattern(t *testing.T) {
+func Test_Match_requestPatternEdges(t *testing.T) {
 	tests := []struct {
 		name, pattern, method, body string
 		want                        bool
@@ -824,6 +824,8 @@ func Test_Match_emptyBodyPattern(t *testing.T) {
 		{"^$ rejects its own text", "^$", "POST", "^$", false},
 		{"^$ rejects a query", "^$", "GET", "a=1", false},
 		{".* still rejects an empty body", ".*", "POST", "", false},
+		{"a malformed query pattern is not compared by its valid part", "a=1&b=%zz", "GET", "a=1", false},
+		{"a malformed query pattern is a regex", "^a=[0-9]+;?$", "GET", "a=12", true},
 	}
 
 	for _, tt := range tests {

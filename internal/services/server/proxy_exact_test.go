@@ -86,6 +86,7 @@ func Test_serveProxy_repeatedRequestIsReplayed(t *testing.T) {
 		{"no body", "POST", "/e", "/e", ""},
 		{"JSON body", "POST", "/j", "/j", `{"c":"usd","list":[1,2]}`},
 		{"multi-line body", "POST", "/t", "/t", "a.b\n(c)*\n"},
+		{"largest body", "POST", "/t", "/t", strings.Repeat("x", maxRecordedBodyBytes)},
 	}
 
 	for _, tt := range tests {

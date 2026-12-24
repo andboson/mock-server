@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - `request: "^$"` on an expectation matches an empty body, or a GET without query parameters (it matched nothing before)
+- A GET expectation whose `request` is not a valid query, such as `^a=[0-9]+;?$`, is matched as a regex (it matched only identical text before)
 - Record/proxy mode saves JSON request bodies as exact text in `request` instead of `request_json`
 
 ### Fixed
