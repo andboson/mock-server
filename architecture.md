@@ -71,6 +71,7 @@ Create, replace and patch bodies are decoded strictly by `decodeStrict`: unknown
 ## Record/proxy mode (`proxy.go`)
 
 - Off unless `PROXY_TARGET` is a valid `http(s)` URL. The client has a 60s timeout and does not follow redirects. Upstream failure -> `502`, recorded as unmatched, nothing saved.
+- The upstream gets `EscapedPath()` joined to the target path. When `net/url` would have to re-escape the decoded path and that would rewrite reserved characters, the answer is `502` and nothing is sent.
 - The response goes to the client unchanged; `newRecording` turns it into an expectation with anchored, quoted patterns for path and match input, added through `store.AddExpectation`. `store.RecordMatch` then counts the request on it and records it as matched.
 - Exchanges an expectation cannot reproduce are forwarded, logged and recorded as unmatched, not saved (see the README for the list). Limits: 1 MiB request body, 10 MiB response body.
 - Saved response headers drop hop-by-hop headers, `Content-Length` and `Content-Encoding` (gzip is stored decoded); credentials such as `Set-Cookie` become `[REDACTED]`.

@@ -25,6 +25,10 @@ const maxRecordedBodyBytes = 1 << 20
 // errNotRecordable marks a forwarded exchange that cannot be saved as an expectation.
 var errNotRecordable = errors.New("not recordable")
 
+// reservedPathChars may stand in a path both literally and percent-encoded, with
+// different meanings that the decoded path used for matching does not keep.
+const reservedPathChars = "/!$&'()*+,;=:@"
+
 // redactedHeaders are stored as [REDACTED] in saved expectations, compared
 // case-insensitively.
 var redactedHeaders = map[string]struct{}{
@@ -90,19 +94,33 @@ func (s *Server) SetProxyTarget(target string) {
 // response as-is and saves it as a new expectation. History is recorded
 // matched when the response was saved, unmatched otherwise.
 func (s *Server) serveProxy(w http.ResponseWriter, r *http.Request, bodyBytes []byte, bodyStr string, item *models.HistoryItem) {
-	target := *s.proxy.base.JoinPath(r.URL.Path)
+	// EscapedPath is what the client sent, unless that has a character it must
+	// escape: then it re-escapes the decoded path, which forgets how reserved
+	// characters were written.
+	escaped, raw := r.URL.EscapedPath(), r.URL.RawPath
+	if raw != "" && raw != escaped &&
+		// url.URL keeps an escaped !'()* escaped, but would also escape a literal one.
+		(hasEscapeOf(raw, reservedPathChars) || strings.ContainsAny(raw, "!'()*")) {
+		log.Printf("proxy: %s %q not forwarded: the path cannot be sent unchanged", r.Method, raw)
+		s.proxyFailed(w, item, "mock-server: proxy cannot forward this path unchanged")
+
+		return
+	}
+
+	// JoinPath takes escaped elements.
+	target := *s.proxy.base.JoinPath(escaped)
 	target.RawQuery = r.URL.RawQuery
 
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, target.String(), bytes.NewReader(bodyBytes))
 	if err != nil {
-		s.proxyFailed(w, item)
+		s.proxyFailed(w, item, "mock-server: proxy upstream error")
 		return
 	}
 	req.Header = r.Header.Clone()
 
 	resp, err := s.proxy.client.Do(req)
 	if err != nil {
-		s.proxyFailed(w, item)
+		s.proxyFailed(w, item, "mock-server: proxy upstream error")
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -111,7 +129,7 @@ func (s *Server) serveProxy(w http.ResponseWriter, r *http.Request, bodyBytes []
 	// client but is not saved.
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxRequestBodyBytes+1))
 	if err != nil {
-		s.proxyFailed(w, item)
+		s.proxyFailed(w, item, "mock-server: proxy upstream error")
 		return
 	}
 
@@ -150,18 +168,18 @@ func (s *Server) serveProxy(w http.ResponseWriter, r *http.Request, bodyBytes []
 
 // notSaved logs why a forwarded response was not recorded and keeps its history entry unmatched.
 func (s *Server) notSaved(r *http.Request, item *models.HistoryItem, reason error) {
-	log.Printf("proxy: response to %s %q not saved: %v", r.Method, r.URL.Path, reason)
+	log.Printf("proxy: response to %s %q not saved: %v", r.Method, r.URL.EscapedPath(), reason)
 	if item != nil {
 		s.store.AddHistory(*item)
 	}
 }
 
 // proxyFailed answers 502 and records the history entry as unmatched.
-func (s *Server) proxyFailed(w http.ResponseWriter, item *models.HistoryItem) {
+func (s *Server) proxyFailed(w http.ResponseWriter, item *models.HistoryItem, message string) {
 	if item != nil {
 		s.store.AddHistory(*item)
 	}
-	http.Error(w, "mock-server: proxy upstream error", http.StatusBadGateway)
+	http.Error(w, message, http.StatusBadGateway)
 }
 
 // savedHeaders maps upstream response headers for storage: hop-by-hop headers
@@ -197,6 +215,10 @@ func newRecording(r *http.Request, body []byte, matchInput string, resp *http.Re
 		return nil, fmt.Errorf("%w: the body of a GET request cannot be matched", errNotRecordable)
 	}
 
+	if hasEscapeOf(r.URL.EscapedPath(), reservedPathChars) {
+		return nil, fmt.Errorf("%w: the path escapes a reserved character, which matching cannot tell from the literal one", errNotRecordable)
+	}
+
 	// RuneError also finds invalid bytes; a regex cannot tell those from a real U+FFFD.
 	if strings.ContainsRune(matchInput, utf8.RuneError) || strings.ContainsRune(r.URL.Path, utf8.RuneError) {
 		return nil, fmt.Errorf("%w: the request path, query or body is not text", errNotRecordable)
@@ -225,6 +247,20 @@ func newRecording(r *http.Request, body []byte, matchInput string, resp *http.Re
 		ResponseHeaders: headers,
 		MockResponse:    mock,
 	}, nil
+}
+
+// hasEscapeOf reports whether the escaped path percent-encodes one of chars.
+func hasEscapeOf(escaped, chars string) bool {
+	for i := 0; i+2 < len(escaped); i++ {
+		if escaped[i] != '%' {
+			continue
+		}
+		if c, err := url.PathUnescape(escaped[i : i+3]); err == nil && strings.Contains(chars, c) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // exactPattern returns a regex that matches only s; for an empty s that is "^$".
