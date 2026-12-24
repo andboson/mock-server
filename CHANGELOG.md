@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The dashboard's YAML export keeps every expectation field and quotes its values; it dropped fields such as `id`, `times` and `request_json`, and some patterns and header values made a file that did not load. The file is now written in YAML's JSON-like (flow) style
+
 ## [2.0.0] - 2026-12-24
 
 First stable 2.x release. It contains everything listed under 2.0.0-rc.1 and 2.0.0-rc.2 below, and these changes since rc.2.
