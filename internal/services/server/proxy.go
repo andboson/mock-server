@@ -206,6 +206,11 @@ func newRecording(r *http.Request, body []byte, matchInput string, resp *http.Re
 	}
 
 	headers := savedHeaders(resp.Header)
+	for name, value := range headers {
+		if !utf8.ValidString(value) {
+			return nil, fmt.Errorf("%w: response header %s is not text", errNotRecordable, name)
+		}
+	}
 	mock, err := decodeBody(resp.Header.Get("Content-Encoding"), data)
 	if err != nil {
 		return nil, err

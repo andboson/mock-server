@@ -249,3 +249,18 @@ func Test_serveProxy_unstorableResponseIsNotSaved(t *testing.T) {
 		})
 	}
 }
+
+func Test_serveProxy_nonTextHeaderIsNotSaved(t *testing.T) {
+	const latin1 = "attachment; filename=\"caf\xe9.txt\""
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Disposition", latin1)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer upstream.Close()
+
+	srv, store := newProxyTestServer(t, upstream.URL)
+	w := do(srv, http.MethodGet, "/file", "")
+
+	require.Equal(t, latin1, w.Header().Get("Content-Disposition"))
+	require.Empty(t, store.DumpAvailableExpectations()) // a JSON export would replace the byte
+}
