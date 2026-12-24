@@ -525,7 +525,7 @@ func (s *Store) waitState(id string, count int) (matchedCount int, met bool, fou
 	return e.MatchedCount, e.MatchedCount >= count, true, s.changed
 }
 
-// WaitForHistory waits for entries dated strictly after since and returns them; arrived=false means none, ErrTooManyWaiters a full waiter list.
+// WaitForHistory waits for entries dated strictly after since and returns them; arrived=false on timeout, ctx or shutdown; only blocking waits count against maxWaiters (ErrTooManyWaiters).
 func (s *Store) WaitForHistory(ctx context.Context, since time.Time, timeout time.Duration, shutdown <-chan struct{}) ([]models.HistoryItem, bool, error) {
 	s.mu.Lock()
 	if items := s.historyAfter(since); len(items) > 0 {
