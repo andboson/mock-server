@@ -106,16 +106,11 @@ func Test_serveProxy_unrepeatableRequestIsNotSaved(t *testing.T) {
 	tests := []struct{ name, method, uri, body string }{
 		{"non-GET with a query", "POST", "/pay?dry=1", "x"},
 		{"GET with a body", "GET", "/search", `{"q":1}`},
-		{"binary body", "POST", "/upload", "\xffsecret"},
 		{"large body", "POST", "/upload", strings.Repeat("x", maxRecordedBodyBytes+1)},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var logged bytes.Buffer
-			log.SetOutput(&logged)
-			t.Cleanup(func() { log.SetOutput(os.Stderr) })
-
 			url, hits := newEchoUpstream(t)
 			srv, store := newProxyTestServer(t, url)
 
@@ -130,10 +125,26 @@ func Test_serveProxy_unrepeatableRequestIsNotSaved(t *testing.T) {
 			history := store.GetHistory(false)
 			require.Len(t, history, 2)
 			require.False(t, history[0].MockMatched)
-			require.Contains(t, logged.String(), "not saved")
-			require.NotContains(t, logged.String(), "secret")
 		})
 	}
+}
+
+func Test_serveProxy_binaryRequestBodyIsNotLogged(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer upstream.Close()
+
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	srv, store := newProxyTestServer(t, upstream.URL)
+	do(srv, http.MethodPost, "/upload", "\xffsecret")
+
+	require.Empty(t, store.DumpAvailableExpectations())
+	require.Contains(t, logged.String(), "not saved")
+	require.NotContains(t, logged.String(), "secret")
 }
 
 func Test_serveProxy_headWithGzipIsReplayed(t *testing.T) {
