@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-25
+
 ### Fixed
 - `request_json` no longer matches a body with a stray `]` or `}` after its JSON value, such as `{"a":1}]`
 - `GET /api/history?since=`, with or without `wait`, no longer returns entries dated at or before `since`. In record/proxy mode a slow request is recorded after later ones and could be returned. The order of the list is unchanged
@@ -15,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Record/proxy mode no longer saves `206` and `304` responses; they are forwarded, with the reason in the log. A saved one also answered plain requests for the same path. Delete recordings saved earlier from a `206` or `304` and record the path again with a plain request
 - The dashboard's YAML export keeps every expectation field and quotes its values; it dropped fields such as `id`, `times` and `request_json`, and some patterns and header values made a file that did not load. The file is now written in YAML's JSON-like (flow) style
 - A YAML expectations file with `request_json: "null"` or `"~"` (quoted) failed to load; it now loads as that string
-- Record/proxy mode forwards an escaped path as the client sent it: `/100%25` went to `/` and `/a%2Fb` to `/a/b`. Only characters a URL cannot carry, such as `|`, are percent-encoded on the way. A path with an encoded slash (`%2F`) is no longer saved, because matching cannot tell it from a literal one. A `CONNECT` request whose path has `..` or `//` now gets `502`; it was forwarded as a cleaned, different path. Recordings made by earlier versions for escaped paths may hold the answer of another URL: record them again
+- Record/proxy mode forwards an escaped path as the client sent it: `/100%25` went to `/` and `/a%2Fb` to `/a/b`. Only characters a URL cannot carry, such as `|`, are percent-encoded on the way. A path with an encoded slash (`%2F`) is no longer saved, because matching cannot tell it from a literal one. A `CONNECT` request whose path has dot segments or `//` now gets `502`; it was forwarded as a cleaned, different path. Recordings made by earlier versions for escaped paths may hold the answer of another URL: record them again
 
 ## [2.0.0] - 2026-12-24
 

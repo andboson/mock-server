@@ -12,10 +12,10 @@ Concrete situations where an agent would use the mock server, each with commands
 
 ## Before you start
 
-You need `bash`, `curl` 7.71 or newer, `jq` and Docker, and mock server 2.0.0 or newer. Start a server for scenarios 1-4 and 6:
+You need `bash`, `curl` 7.71 or newer, `jq` and Docker, and mock server 2.0.1 or newer. Start a server for scenarios 1-4 and 6:
 
 ```bash
-docker run -d --rm --name mock -p 127.0.0.1:8081:8081 andboson/mock-server:2.0.0
+docker run -d --rm --name mock -p 127.0.0.1:8081:8081 andboson/mock-server:2.0.1
 curl -sf --retry 10 --retry-delay 1 --retry-all-errors http://localhost:8081/healthz && echo ready
 ```
 
@@ -175,7 +175,7 @@ UPSTREAM=https://api.example.com
 REC=http://localhost:8082
 
 docker run -d --rm --name mock-record -p 127.0.0.1:8082:8081 \
-  -e HISTORY_LIMIT=0 -e PROXY_TARGET=$UPSTREAM andboson/mock-server:2.0.0
+  -e HISTORY_LIMIT=0 -e PROXY_TARGET=$UPSTREAM andboson/mock-server:2.0.1
 curl -sf --retry 10 --retry-delay 1 --retry-all-errors $REC/healthz
 
 # makes calls to /api/ paths, which are never forwarded, visible in both histories
@@ -198,7 +198,7 @@ docker stop mock-record
 docker run -d --rm --name mock-replay -p 127.0.0.1:8083:8081 \
   -v "$PWD/recorded.json:/data/recorded.json:ro" \
   -e HISTORY_LIMIT=0 -e EXPECTATIONS_FILE=/data/recorded.json \
-  andboson/mock-server:2.0.0
+  andboson/mock-server:2.0.1
 curl -sf --retry 10 --retry-delay 1 --retry-all-errors http://localhost:8083/healthz
 
 curl -s "http://localhost:8083/v1/plans?limit=2"  # app
@@ -256,8 +256,8 @@ The body is cut into at most `stream_chunks` pieces of equal size (the last may 
 Each agent starts its own server and lets Docker choose a free port:
 
 ```bash
-A=$(docker run -d --rm -p 127.0.0.1::8081 andboson/mock-server:2.0.0)
-B=$(docker run -d --rm -p 127.0.0.1::8081 andboson/mock-server:2.0.0)
+A=$(docker run -d --rm -p 127.0.0.1::8081 andboson/mock-server:2.0.1)
+B=$(docker run -d --rm -p 127.0.0.1::8081 andboson/mock-server:2.0.1)
 MOCK_A=http://$(docker port $A 8081)
 MOCK_B=http://$(docker port $B 8081)
 curl -sf --retry 10 --retry-delay 1 --retry-all-errors $MOCK_A/healthz $MOCK_B/healthz
