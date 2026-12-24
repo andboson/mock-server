@@ -1,6 +1,6 @@
 # Architecture
 
-Describes the code as of commit `3276689` (v2.0.0). For usage, config tables and examples see [README.md](README.md); they are not repeated here.
+Describes the code as of commit `92ca63f` (v2.0.1). For usage, config tables and examples see [README.md](README.md); they are not repeated here.
 
 A single-binary, in-memory HTTP mock server (Go, `net/http` only, no framework). Users register **expectations** (method/path/body/header pattern -> canned response); requests outside the server's own routes are matched against them and recorded in a **history**, with a few exceptions (see [Routing](#routing-servergo) and [Mock request lifecycle](#mock-request-lifecycle-mocks_handlergo)). A small web UI and a JSON API manage both.
 

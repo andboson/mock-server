@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-25
+
 ### Fixed
 - `request_json` no longer matches a body with a stray `]` or `}` after its JSON value, such as `{"a":1}]`
 - `GET /api/history?since=`, with or without `wait`, no longer returns entries dated at or before `since`. In record/proxy mode a slow request is recorded after later ones and could be returned. The order of the list is unchanged
