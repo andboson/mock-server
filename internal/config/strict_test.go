@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/andboson/mock-server/v2/internal/models"
@@ -146,4 +147,10 @@ func Test_LoadExpectationsFromFile_exportedExpectations(t *testing.T) {
 			require.JSONEq(t, string(wantJSON), string(got))
 		})
 	}
+}
+
+func Test_ParseExpectations_trailingSpaceKeepsRequestJSON(t *testing.T) {
+	c := &Config{}
+	require.NoError(t, c.ParseExpectations([]byte(`[{"request_json":123456,"path":"/x"}]`+strings.Repeat(" ", 600))))
+	require.Equal(t, "123456", string(c.Expectations()[0].RequestJSON))
 }

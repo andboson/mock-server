@@ -1,6 +1,7 @@
 package models
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,7 +14,7 @@ type JSONMessage []byte
 
 // UnmarshalJSON stores the value's raw JSON text.
 func (m *JSONMessage) UnmarshalJSON(data []byte) error {
-	*m = data
+	*m = bytes.Clone(data) // data belongs to the decoder, which reuses it
 	return nil
 }
 
