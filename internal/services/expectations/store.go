@@ -235,22 +235,31 @@ func (s *Store) appendHistoryLocked(item models.HistoryItem) {
 	}
 }
 
-// FindMatch searches for an expectation that matches the given method, path,
-// body and headers. When several match, the most recently added wins;
-// expectations that reached their times cap are skipped.
-// It returns the matching expectation and true if found, otherwise an empty expectation and false.
-func (s *Store) FindMatch(method, path, body string, headers http.Header) (*models.Expectation, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+// Match picks the newest matching expectation still under its times cap and records the match on it and in item.
+// One lock covers it all, so concurrent requests cannot exceed the cap and a released waiter can read the history entry.
+// ponytail: mock requests match one at a time; lock per expectation if that ever limits throughput.
+func (s *Store) Match(method, path, body string, headers http.Header, item *models.HistoryItem) (*models.Expectation, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
 	for i := len(s.expectations) - 1; i >= 0; i-- {
 		e := s.expectations[i]
 		if e.Times != nil && e.MatchedCount >= *e.Times {
 			continue
 		}
-		if e.Match(method, path, body, headers) {
-			return e, true
+		if !e.Match(method, path, body, headers) {
+			continue
 		}
+
+		if item != nil {
+			item.MockMatched = true
+			item.BodyMock = e.MockResponse
+			item.ExpectationID = e.ID.String()
+			item.ExpectationName = e.Name
+		}
+		s.recordMatchLocked(e, item)
+
+		return e, true
 	}
 
 	return nil, false
@@ -382,16 +391,23 @@ func (s *Store) ReplaceExpectations(list []models.Expectation) ([]string, error)
 	return ids, nil
 }
 
-// RecordMatch records that e matched a request: it increments the matched
-// count, appends item to the history and signals waiters, all under a single
-// lock, so a waiter released by the count can already read the history entry.
-// A nil item (the history entry could not be built) still counts and signals.
+// RecordMatch records that e answered a request that did not go through Match:
+// it counts the match, appends item to the history and signals waiters under a
+// single lock. A nil item (the history entry could not be built) still counts
+// and signals.
 func (s *Store) RecordMatch(e *models.Expectation, item *models.HistoryItem) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// e may be a stale pointer: Patch/Update replace the stored expectation, so count on the current one.
-	if cur, ok := s.findByID(e.ID.String()); ok {
-		cur.IncrementMatchedCount()
+	cur, _ := s.findByID(e.ID.String())
+	s.recordMatchLocked(cur, item)
+}
+
+// recordMatchLocked counts a match on e (nil when e is gone), appends item and
+// signals waiters. Callers must hold s.mu.
+func (s *Store) recordMatchLocked(e *models.Expectation, item *models.HistoryItem) {
+	if e != nil {
+		e.IncrementMatchedCount()
 	}
 	if item != nil {
 		s.appendHistoryLocked(*item)

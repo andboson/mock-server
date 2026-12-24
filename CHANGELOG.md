@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Concurrent requests can no longer exceed the `times` cap of an expectation
+
 ## [2.0.0-rc.1] - 2026-12-24
 
 ### Added

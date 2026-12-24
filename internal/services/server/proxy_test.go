@@ -245,4 +245,8 @@ func TestServer_Proxy_MatchedHistoryRecorded(t *testing.T) {
 	require.True(t, history[0].MockMatched)
 	require.Equal(t, dump[0].ID.String(), history[0].ExpectationID)
 	require.Equal(t, "ok", history[0].BodyMock)
+
+	count, err := store.MatchedCount(dump[0].ID.String())
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
 }
