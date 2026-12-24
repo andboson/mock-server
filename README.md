@@ -4,7 +4,7 @@ A simple, configurable HTTP mock server written in Go. It enables you to define 
 
 ## Features
 
-- **Flexible Matching**: Match requests by HTTP Method, Path (Regex supported), Body (Regex or JSON subset supported), and Request Headers (exact, presence or regex). For GET requests, query parameters are automatically encoded and matched against the request pattern.
+- **Flexible Matching**: Match requests by HTTP Method, Path (Regex supported), Body (Regex or JSON subset supported), and Request Headers (exact, presence or regex). For GET requests, the query is matched against the request pattern.
 - **Custom Responses**: Define the Status Code, Headers, and Body for matched requests.
 - **Match Tracking**: Track how many times each expectation has been matched via the `matched_count` field.
 - **Request History**: View a log of received requests, including timestamps, remote addresses, matching status, and the mock response that was returned.
@@ -44,7 +44,7 @@ Each expectation is an object with the following fields:
 - `method`: HTTP Method (e.g., "POST", "GET"). Leave empty or omit to match any method.
 - `path`: URL path to match. Supports Regex (e.g., `^/api/v1/user/\d+$`). Use `*` or leave empty to match any path.
 - `request`: Regex to match against the request body. If empty or `*`, matches any body. `^$` matches only an empty body (for GET: no query parameters); every other pattern needs a non-empty one.
-  - For GET requests: Query parameters are automatically URL-encoded (e.g., `foo=bar&baz=qux`) and matched against this pattern. Parameter order is normalized for consistent matching.
+  - For GET requests: the query is matched against this pattern (e.g., `foo=bar&baz=qux`). A well-formed query is first URL-encoded and sorted by parameter name, keeping the order of a repeated parameter's values; a malformed one is matched as sent. A pattern written as a query, such as `limit=10&q=test`, can list the names in any order.
 - `request_json`: Optional JSON value for subset matching of the request body: every key in the expectation must be present in the body with a matching value. Objects match recursively (extra keys in the body are ignored), arrays must have the same length and order (their elements are matched recursively), numbers compare by value (`1` matches `1.0`), and `null` matches only `null`. A body that is not valid JSON never matches. Cannot be combined with `request`: the API rejects both being set with `400`. Honored in startup config files (YAML and JSON) as well, except that a hand-written `request_json: null` is ignored in YAML.
 - `request_headers`: Optional map of request header names to match rules; every entry must match (AND). Header names compare case-insensitively. Rules: a bare string is an exact match of the header value; `*` requires the header to be present (value unconstrained); a `re:` prefix marks a regex matched against the value (e.g. `re:^v[0-9]+$`); an empty string means the header is not required (no constraint, a missing header passes). A header missing from the request fails the match unless its rule is `""`. When a header carries several values, the rule is satisfied if any value matches. Absent or empty map means no header constraint. Honored in startup config files (YAML and JSON) as well.
 - `times`: Optional integer, at least 1. The expectation answers at most this many requests; after that it is skipped and the next match answers (e.g. a `500` with `times: 2` on top of a `200`: fail twice, then succeed). Unset means unlimited.
@@ -70,7 +70,7 @@ A request no expectation matches gets `404` with the header `X-Mock-Server: unma
 
 > **Warning:** this mode is off by default and forwards **real traffic** to the upstream you name. Only point `PROXY_TARGET` at an environment you are allowed to hit.
 
-With `PROXY_TARGET` set, a request that no expectation matches is forwarded to that single upstream (method, path, query, headers, body) and the response is returned to the client as-is (redirects are not followed). The recorded response is saved as a new expectation that matches exactly that request: same method, path and body (JSON bodies as exact text), or for GET the same query in any parameter order. Repeating the request receives the recorded response instead of hitting the upstream again. Gzip responses are saved decoded.
+With `PROXY_TARGET` set, a request that no expectation matches is forwarded to that single upstream (method, path, query, headers, body) and the response is returned to the client as-is (redirects are not followed). The recorded response is saved as a new expectation that matches exactly that request: same method, path and body (JSON bodies as exact text), or for GET the same query, with parameter names in any order and the values of a repeated parameter in the same order (a malformed query only as sent). Repeating the request receives the recorded response instead of hitting the upstream again. Gzip responses are saved decoded.
 
 The path is forwarded as the client wrote it, after any path in `PROXY_TARGET`; only characters a URL cannot carry, such as `|`, `"`, `{` or raw non-ASCII, are percent-encoded. The server first redirects a path with dot segments or `//` to its cleaned form; in a path with a character such as `|`, `%2F` and `%2E` count as `/` and `.` there, so `/a|%2F..%2Fb` is redirected to `/b`. A `CONNECT` request whose path would change when joined to `PROXY_TARGET` (dot segments or `//`) gets `502`.
 
@@ -100,7 +100,7 @@ Redaction applies **only to saved expectations**: `Authorization`, `Cookie`, `Se
 
 #### GET Requests and Query Parameters
 
-For GET requests, query parameters are automatically URL-encoded and matched against the `request` field. This allows you to match specific query parameter patterns:
+For GET requests, the query is matched against the `request` field (a well-formed one is URL-encoded first). This allows you to match specific query parameter patterns:
 
 ```yaml
 - method: GET
@@ -114,7 +114,7 @@ For GET requests, query parameters are automatically URL-encoded and matched aga
 
 The above expectation will match requests like:
 - `GET /api/search?q=test&limit=10`
-- `GET /api/search?limit=10&q=test` (parameter order is normalized)
+- `GET /api/search?limit=10&q=test` (parameter names can come in any order)
 
 You can also use regex patterns for flexible matching:
 
@@ -126,7 +126,7 @@ You can also use regex patterns for flexible matching:
   mock: '{"user": "data"}'
 ```
 
-This matches any GET request to `/api/users` with an `id` parameter containing digits.
+This matches any GET request to `/api/users` whose encoded query has `id=` followed by a digit.
 
 #### JSON Body Matching
 

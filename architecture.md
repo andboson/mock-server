@@ -82,7 +82,7 @@ All of the rules below must hold.
 
 - **Method**: case-insensitive; nil / `""` / `*` = any.
 - **Path**: nil / `""` / `*` = any; otherwise exact string equality **or** an **unanchored** regex (`MatchString`) against the decoded path. Users must write `^...$` themselves.
-- **Request** (body or GET query): nil / `""` / `*` = any. Only the pattern `^$` matches an empty body or query, and it matches nothing else. Otherwise: exact equality, then (GET only, when both sides parse as a query) order-insensitive query comparison, then unanchored regex.
+- **Request** (body or GET query): nil / `""` / `*` = any. Only the pattern `^$` matches an empty body or query, and it matches nothing else. Otherwise: exact equality, then (GET only, when both sides parse as a query) query comparison (parameter names in any order, values of a repeated name in the same order), then unanchored regex.
 - **RequestJSON** (`request_json`, instead of `request`, not both): the match input must be JSON that covers the value. Objects match as a subset, arrays need the same length and order, numbers compare by value.
 - **RequestHeaders** (`request_headers`): names are case-insensitive, any value of a repeated header may match. A bare string is an exact match, `*` requires presence, `re:` marks an unanchored regex, `""` imposes nothing.
 - Regexes are compiled once in `Compile()` (called by the store on add/update/patch/replace) and held in unexported fields.
