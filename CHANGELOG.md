@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0-rc.2] - 2026-12-24
+
 ### Changed
 - **Breaking:** the server no longer starts when `EXPECTATIONS_FILE` or `EXPECTATIONS_CONFIG_JSON` has an unknown field, a YAML file repeats a key, or the file extension is not `.json`, `.yaml` or `.yml` (any letter case); these mistakes were silently ignored
 - **Breaking:** `@` mock files load only from inside the folder of `EXPECTATIONS_FILE` (the working directory when only `EXPECTATIONS_CONFIG_JSON` is set); the server no longer starts when one is outside it, also through `..` or a symlink. Set the new `MOCK_FILES_DIR` to use another folder
@@ -60,6 +62,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - On `SIGINT`/`SIGTERM` the server now waits up to 10 s for in-flight requests (including delayed ones) before exiting, instead of dropping them
 - Invalid path or request regexes and unloadable file mock responses now return `400` with the error text instead of `500`
+
+## [1.4.0] - 2026-11-22
+
+### Added
+- `HISTORY_LIMIT` caps how many requests the history keeps, oldest dropped first (default `1000`, `0` means unlimited); the history used to grow without a limit
+- `SIGINT`/`SIGTERM` shut the HTTP server down instead of killing the process (in-flight requests are waited for only since 2.0.0-rc.1)
+
+### Changed
+- **Breaking:** the Go module path is now `github.com/andboson/mock-server` (it was `andboson/mock-server`, which `go get` cannot fetch); import the client from `github.com/andboson/mock-server/pkg/client`
+- Mock request bodies over 10 MiB are rejected with `413`
+- Connections time out after 10 s without complete request headers and after 120 s idle
+- Built with Go 1.27.3; the Docker image is based on distroless instead of minideb
+
+### Fixed
+- The REST API rejects `@file` mock responses, which let a caller read any file the server could; re-saving an unchanged file-backed expectation still works
+- Request and mock data are escaped in the history dashboard, so a recorded request can no longer inject HTML into it
+- Concurrent requests no longer race on `matched_count`
+
+## [1.3.0] - 2026-02-07
+
+No changes to the server or the client.
+
+### Changed
+- Release workflow: runs only for published releases, not on every push to `main`; Docker images are tagged with the release version and pushed only after the release binaries are built
 
 ## [1.2.1] - 2026-02-07
 
