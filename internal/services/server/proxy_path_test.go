@@ -32,6 +32,7 @@ func TestServer_Proxy_EscapedPaths(t *testing.T) {
 		path string
 		want int
 	}{
+		{"/a!'*,;[]b", saved},
 		{"/100%25", saved},
 		{"/a%252Fb", saved},
 		{"/a%3Fb", saved},
