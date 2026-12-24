@@ -163,10 +163,10 @@ curl -sf --retry 10 --retry-delay 1 --retry-all-errors $REC/healthz
 curl -s "$REC/v1/plans?limit=2"  # app
 
 curl -sf $REC/api/history | jq -c '.[] | select(.matched == false) | {method, path, query}'
-curl -sf $REC/api/expectations | jq -c '.[] | {method, path, request, status}'
+curl -sf $REC/api/expectations | jq -c '.[] | {id, method, path, request, status}'
 ```
 
-The first list shows requests that were not recorded; `docker logs mock-record` says why. The second shows the recordings. Error answers such as `401` or `500` are recorded too: delete those with `DELETE /api/expectation/{id}` and repeat the request. Then export, stop recording and replay without the upstream:
+The first list shows requests that were not recorded; `docker logs mock-record` says why, unless the upstream could not be reached: then the app got a `502`, so check `PROXY_TARGET`. The second shows the recordings. Error answers such as `401` or `500` are recorded too: delete those with `DELETE /api/expectation/{id}` and repeat the request. Then export, stop recording and replay without the upstream:
 
 ```bash
 curl -sf http://localhost:8082/api/expectations > recorded.json
