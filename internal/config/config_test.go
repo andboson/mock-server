@@ -303,3 +303,11 @@ func TestNewConfig_CORSAllowOrigin(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "https://dash.example", c.CORSAllowOrigin())
 }
+
+func TestLoadExpectationsFromFile_YAMLErrorNamesTheType(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "expectations.yaml")
+	require.NoError(t, os.WriteFile(file, []byte("- status: 200\n  nope: 1\n"), 0o600))
+
+	err := (&Config{}).LoadExpectationsFromFile(file)
+	require.ErrorContains(t, err, "field nope not found in type models.Expectation")
+}
