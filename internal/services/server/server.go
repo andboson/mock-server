@@ -37,11 +37,28 @@ type Server struct {
 	shutdownOnce sync.Once
 
 	tpls *templates.Templates
+
+	mux *recordingMux
+}
+
+// recordingMux keeps the registered patterns, which http.ServeMux does not expose, for the contract test.
+type recordingMux struct {
+	*http.ServeMux
+	patterns []string
+}
+
+func (m *recordingMux) Handle(pattern string, h http.Handler) {
+	m.patterns = append(m.patterns, pattern)
+	m.ServeMux.Handle(pattern, h)
+}
+
+func (m *recordingMux) HandleFunc(pattern string, h func(http.ResponseWriter, *http.Request)) {
+	m.Handle(pattern, http.HandlerFunc(h))
 }
 
 // NewServer returns instance of a service and sets up a Server
 func NewServer(addr string, tpls *templates.Templates, store *expectations.Store) *Server {
-	mux := http.NewServeMux()
+	mux := &recordingMux{ServeMux: http.NewServeMux()}
 
 	if addr == "" {
 		addr = DefaultServerAddr
@@ -57,6 +74,7 @@ func NewServer(addr string, tpls *templates.Templates, store *expectations.Store
 			IdleTimeout:       120 * time.Second,
 		},
 	}
+	s.mux = mux
 	s.server.Handler = s.withCORS(mux)
 
 	mux.HandleFunc("POST /api/expectation", s.AddExpectationHandler)

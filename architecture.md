@@ -79,7 +79,7 @@ The catch-all serves the dashboard only when `RequestURI == "/"` exactly and met
 
 ## Keeping the API surface in sync
 
-The API shape is described in four places that are updated by hand and have drifted: handlers (`internal/services/server`), `internal/services/server/openapi.yaml`, `pkg/client` (+ its README section), and `README.md`. Change all four together. Known drift today:
+The API shape is described in four places that are updated by hand: handlers (`internal/services/server`), `internal/services/server/openapi.yaml`, `pkg/client` (+ its README section), and `README.md`. Change all four together. Route-level drift (a registered route the spec omits, or a spec operation with no route) and client-method drift by name (a spec operation with no `pkg/client` method, or vice versa) are caught by the contract tests in `internal/services/server/contract_test.go`. The method-to-operation map there is written by hand: the tests do not check which request a client method actually sends. Known drift today:
 
 - README and the client's `Expectation.MatchedCount` say `GET /api/expectations` includes `matched_count`, but the field is `json:"-"`, so it is never emitted (the client always reads `0`). Only the server-rendered `expectations.tmpl` card shows it; the UI's own JS reads `/api/expectations` only to populate the edit form.
 
