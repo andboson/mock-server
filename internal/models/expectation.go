@@ -383,8 +383,8 @@ func (e *Expectation) matchRequestBody(method, body string) bool {
 		return true
 	}
 
-	if body == "" {
-		return *e.Request == emptyPattern
+	if body == "" || *e.Request == emptyPattern {
+		return body == "" && *e.Request == emptyPattern
 	}
 
 	if *e.Request == body {

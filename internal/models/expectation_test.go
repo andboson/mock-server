@@ -821,6 +821,7 @@ func Test_Match_emptyBodyPattern(t *testing.T) {
 		{"^$ matches an empty body", "^$", "POST", "", true},
 		{"^$ matches an empty GET query", "^$", "GET", "", true},
 		{"^$ rejects a body", "^$", "POST", "x", false},
+		{"^$ rejects its own text", "^$", "POST", "^$", false},
 		{"^$ rejects a query", "^$", "GET", "a=1", false},
 		{".* still rejects an empty body", ".*", "POST", "", false},
 	}

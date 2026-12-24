@@ -129,7 +129,7 @@ func Test_serveProxy_unrepeatableRequestIsNotSaved(t *testing.T) {
 	}
 }
 
-func Test_serveProxy_binaryRequestBodyIsNotLogged(t *testing.T) {
+func Test_serveProxy_binaryRequestIsNotLogged(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("ok"))
 	}))
@@ -141,6 +141,7 @@ func Test_serveProxy_binaryRequestBodyIsNotLogged(t *testing.T) {
 
 	srv, store := newProxyTestServer(t, upstream.URL)
 	do(srv, http.MethodPost, "/upload", "\xffsecret")
+	do(srv, http.MethodGet, "/q?a=%&b=\xffsecret", "")
 
 	require.Empty(t, store.DumpAvailableExpectations())
 	require.Contains(t, logged.String(), "not saved")
@@ -212,6 +213,7 @@ func Test_serveProxy_unstorableResponseIsNotSaved(t *testing.T) {
 		{"binary body", "", []byte{0x89, 'P', 'N', 'G', 0xff, 0xfe}},
 		{"unsupported encoding", "br", []byte("not really brotli")},
 		{"broken gzip", "gzip", []byte("not gzip")},
+		{"truncated gzip", "gzip", gzipped(t, []byte("cut off before the end"))[:20]},
 		{"gzip that decodes over the limit", "gzip", gzipped(t, make([]byte, maxRequestBodyBytes+1))},
 		{"file reference", "", []byte("@/etc/hostname")},
 	}
