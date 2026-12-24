@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -433,11 +434,7 @@ func compareQueries(query url.Values, query2 url.Values) bool {
 			return false
 		}
 
-		if len(values) != len(values2) {
-			return false
-		}
-
-		if strings.Join(values, "") != strings.Join(values2, "") {
+		if !slices.Equal(values, values2) {
 			return false
 		}
 	}

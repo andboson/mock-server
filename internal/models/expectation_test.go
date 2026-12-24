@@ -784,6 +784,10 @@ func Test_Match_requestPatternEdges(t *testing.T) {
 		{".* still rejects an empty body", ".*", "POST", "", false},
 		{"a malformed query pattern is not compared by its valid part", "a=1&b=%zz", "GET", "a=1", false},
 		{"a malformed query is not compared by its valid part", "b=2&a=1", "GET", "a=1&b=2&c=%zz", false},
+		{"repeated query values are not joined", "a=1&a=23", "GET", "a=12&a=3", false},
+		{"repeated query values match with names reordered", "b=3&a=1&a=2", "GET", "a=1&a=2&b=3", true},
+		{"repeated query values keep their order", "a=2&a=1", "GET", "a=1&a=2", false},
+		{"a repeated query value cannot be missing", "a=1&a=2", "GET", "a=1", false},
 		{"a malformed query pattern is a regex", "^a=[0-9]+;?$", "GET", "a=12", true},
 	}
 
