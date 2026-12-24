@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/andboson/mock-server/v2/internal/models"
@@ -405,6 +406,40 @@ func TestStore_HistorySinceBoundary(t *testing.T) {
 	require.Equal(t, "after", h[0].BodyOriginal)
 }
 
+// A slow proxied request is appended after requests that arrived later.
+func TestStore_HistorySinceOutOfOrder(t *testing.T) {
+	since := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	s := NewStore()
+	for _, e := range []struct {
+		body string
+		date time.Time
+	}{
+		{"new1", since.Add(2 * time.Second)},
+		{"old", since.Add(-time.Second)},
+		{"at", since},
+		{"new2", since.Add(time.Second)},
+		{"undated", time.Time{}},
+	} {
+		s.AddHistory(models.HistoryItem{BodyOriginal: e.body, Date: e.date})
+	}
+	bodies := func(items []models.HistoryItem) []string {
+		var out []string
+		for _, i := range items {
+			out = append(out, i.BodyOriginal)
+		}
+		return out
+	}
+
+	require.Equal(t, []string{"new1", "new2"}, bodies(s.GetHistoryFiltered(since, 0)))
+	require.Equal(t, []string{"new1", "new2"}, bodies(s.GetHistoryFiltered(since, 2)), "limit applies after since")
+	require.Equal(t, []string{"new1", "old", "at", "new2", "undated"}, bodies(s.GetHistoryFiltered(time.Time{}, 0)))
+
+	items, arrived, err := s.WaitForHistory(t.Context(), since, time.Second, nil)
+	require.NoError(t, err)
+	require.True(t, arrived)
+	require.Equal(t, []string{"new1", "new2"}, bodies(items))
+}
+
 func TestStore_ClearHistory(t *testing.T) {
 	s := NewStore()
 	s.AddHistory(models.HistoryItem{BodyOriginal: "1"})
@@ -744,5 +779,21 @@ func TestStore_PatchExpectation_MergesSuppliedFields(t *testing.T) {
 	t.Run("Missing expectation", func(t *testing.T) {
 		s := NewStore()
 		require.ErrorIs(t, s.PatchExpectation("missing", &models.ExpectationPatch{}), ErrExpectationNotFound)
+	})
+}
+
+func TestStore_WaitForHistoryStaysBlockedOnOldEntry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		since := time.Now()
+		s := NewStore()
+		go func() {
+			time.Sleep(time.Millisecond)
+			s.AddHistory(models.HistoryItem{Date: since.Add(-time.Second)})
+		}()
+
+		items, arrived, err := s.WaitForHistory(t.Context(), since, time.Second, nil)
+		require.NoError(t, err)
+		require.False(t, arrived)
+		require.Empty(t, items)
 	})
 }

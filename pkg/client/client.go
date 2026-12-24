@@ -116,7 +116,7 @@ func (c *Client) GetExpectations(ctx context.Context) ([]Expectation, error) {
 	return resp, nil
 }
 
-// GetHistory returns received requests, oldest first.
+// GetHistory returns received requests, oldest first in the order recorded.
 func (c *Client) GetHistory(ctx context.Context) ([]HistoryEntry, error) {
 	var resp []HistoryEntry
 	if err := c.do(ctx, http.MethodGet, "/api/history", nil, &resp); err != nil {
@@ -125,7 +125,7 @@ func (c *Client) GetHistory(ctx context.Context) ([]HistoryEntry, error) {
 	return resp, nil
 }
 
-// GetHistoryFiltered returns received requests, oldest first, narrowed by f.
+// GetHistoryFiltered returns received requests, oldest first in the order recorded, narrowed by f.
 func (c *Client) GetHistoryFiltered(ctx context.Context, f HistoryFilter) ([]HistoryEntry, error) {
 	q := url.Values{}
 	if f.Limit > 0 {
@@ -141,11 +141,7 @@ func (c *Client) GetHistoryFiltered(ctx context.Context, f HistoryFilter) ([]His
 	return resp, nil
 }
 
-// WaitForHistory blocks until a request recorded strictly after f.Since is
-// received (zero Since: after the server received the wait), or timeout
-// elapses. A timeout is not an error: check the returned TimedOut, which
-// means the history holds no request that arrived in the window. A shorter
-// http.Client.Timeout cuts the wait off earlier.
+// WaitForHistory waits for a request that arrived strictly after f.Since (zero: after the server got the wait); a timeout sets TimedOut, not an error; a shorter http.Client.Timeout cuts it off.
 func (c *Client) WaitForHistory(ctx context.Context, f HistoryFilter, timeout time.Duration) (*HistoryWait, error) {
 	if timeout <= 0 {
 		return nil, fmt.Errorf("timeout must be positive")

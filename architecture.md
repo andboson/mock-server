@@ -43,7 +43,7 @@ Go 1.22 `ServeMux` method+path patterns (a `GET` pattern also serves `HEAD`):
 | `GET /api/expectations` | list, in creation order |
 | `PUT /api/expectations` | replace the whole set, all or nothing; returns the new IDs |
 | `DELETE /api/expectations` | clear all |
-| `GET /api/history` | JSON history, oldest first; `?limit=`, `?since=`, `?wait=` |
+| `GET /api/history` | JSON history, in the order recorded; `?limit=`, `?since=`, `?wait=` |
 | `DELETE /api/history` | clear history |
 | `GET /expectations-ui` | management UI |
 | `GET /openapi.yaml` | embedded OpenAPI spec |
