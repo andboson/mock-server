@@ -194,7 +194,9 @@ $(document).ready(function() {
     });
 
     function exportExpectations(format) {
-        $.get('/api/expectations', function(expectations) {
+        // fetched as text so the YAML export sees the numbers as the server wrote them
+        $.get('/api/expectations', function(text) {
+            var expectations = JSON.parse(text);
             if (!expectations || expectations.length === 0) {
                 showFlash('No expectations to export', 'warning');
                 return;
@@ -207,56 +209,37 @@ $(document).ready(function() {
                 filename = 'expectations_' + getTimestamp() + '.json';
                 mimeType = 'application/json';
             } else if (format === 'yaml') {
-                content = convertToYAML(expectations);
+                content = convertToYAML(text);
                 filename = 'expectations_' + getTimestamp() + '.yaml';
                 mimeType = 'text/yaml';
             }
 
             downloadFile(content, filename, mimeType);
             showFlash('Expectations exported successfully as ' + format.toUpperCase(), 'success');
-        }).fail(function() {
+        }, 'text').fail(function() {
             showFlash('Failed to fetch expectations for export', 'error');
         });
     }
 
-    function convertToYAML(data) {
-        var yaml = '';
-        for (var i = 0; i < data.length; i++) {
-            var exp = data[i];
-            yaml += '- ';
-            if (exp.name) {
-                // a JSON string is a valid YAML double-quoted scalar
-                yaml += 'name: ' + JSON.stringify(exp.name) + '\n  ';
-            }
-            if (exp.method) {
-                yaml += 'method: ' + exp.method + '\n  ';
-            }
-            if (exp.path) {
-                yaml += 'path: ' + exp.path + '\n  ';
-            }
-            if (exp.request) {
-                yaml += 'request: ' + exp.request + '\n  ';
-            }
-            yaml += 'status: ' + exp.status + '\n  ';
-
-            if (exp.headers && Object.keys(exp.headers).length > 0) {
-                yaml += 'headers:\n';
-                for (var key in exp.headers) {
-                    yaml += '    ' + key + ': ' + exp.headers[key] + '\n';
-                }
-                yaml += '  ';
-            }
-
-            if (exp.mock) {
-                var mockValue = exp.mock.replace(/\n/g, '\\n').replace(/"/g, '\\"');
-                yaml += 'mock: "' + mockValue + '"\n';
-            }
-
-            if (i < data.length - 1) {
-                yaml += '\n';
-            }
-        }
-        return yaml;
+    // JSON is YAML too, apart from what is handled here.
+    function convertToYAML(text) {
+        // keep numbers as written, as JSON.parse alone rounds large integers
+        // ponytail: browsers without JSON.rawJSON round integers beyond 2^53, like the JSON export
+        var expectations = JSON.parse(text, function(key, value, context) {
+            return typeof value === 'number' && JSON.rawJSON ? JSON.rawJSON(context.source) : value;
+        });
+        return JSON.stringify(expectations, null, 2)
+            // YAML rejects the escape of an unpaired surrogate; the server reads it as U+FFFD anyway.
+            // The first branch steps over an escaped backslash, so the text \\ud800 stays.
+            .replace(/(\\\\)|\\ud[89a-f][0-9a-f]{2}/g, function(match, backslash) {
+                return backslash || '\\ufffd';
+            })
+            // YAML rejects these characters or reads them as line breaks, except \ufeff in mid-string
+            .replace(/[\u007f-\u009f\u2028\u2029\ufeff\ufffe\uffff]/g, function(c) {
+                return '\\u' + ('000' + c.charCodeAt(0).toString(16)).slice(-4);
+            })
+            // the YAML loader skips a lowercase null, but reads NULL as the request_json value
+            .replace(/^(    "request_json": )null/gm, '$1NULL') + '\n';
     }
 
     function downloadFile(content, filename, mimeType) {

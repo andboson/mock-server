@@ -43,6 +43,18 @@ func (m *JSONMessage) UnmarshalYAML(unmarshal func(any) error) error {
 	return nil
 }
 
+// UnmarshalText stores text as a JSON string. yaml.v2 takes a quoted "null" or "~" for a
+// null and skips UnmarshalYAML, but still calls this.
+func (m *JSONMessage) UnmarshalText(text []byte) error {
+	data, err := json.Marshal(string(text))
+	if err != nil {
+		return fmt.Errorf("converting value to JSON: %w", err)
+	}
+
+	*m = data
+	return nil
+}
+
 // yamlToJSON converts values yaml.v2 or yaml.v3 produces into ones encoding/json can
 // marshal: mapping keys become strings and containers are walked recursively.
 func yamlToJSON(v any) any {

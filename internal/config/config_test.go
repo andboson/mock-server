@@ -161,6 +161,23 @@ func TestLoadExpectationsFromFile_RequestJSON(t *testing.T) {
 	})
 }
 
+func TestLoadExpectationsFromFile_YAMLNullLookalikes(t *testing.T) {
+	for value, want := range map[string]string{
+		`"null"`: `"null"`, `'~'`: `"~"`, `"Null"`: `"Null"`,
+		"null": "", "~": "", // an unquoted one is still no value
+	} {
+		t.Run(value, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "expectations.yaml")
+			require.NoError(t, os.WriteFile(file, []byte("- status: 200\n  request_json: "+value+"\n"), 0o600))
+
+			c := &Config{}
+			require.NoError(t, c.LoadExpectationsFromFile(file))
+			require.Len(t, c.Expectations(), 1)
+			require.Equal(t, want, string(c.Expectations()[0].RequestJSON))
+		})
+	}
+}
+
 func TestNewConfig_Env(t *testing.T) {
 	// Setup ENV
 	jsonData := `[{"method": "DELETE", "path": "/env", "status": 204}]`
