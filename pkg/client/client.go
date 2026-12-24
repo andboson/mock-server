@@ -144,7 +144,7 @@ func (c *Client) GetHistoryFiltered(ctx context.Context, f HistoryFilter) ([]His
 // WaitForHistory blocks until a request recorded strictly after f.Since is
 // received (zero Since: after the server received the wait), or timeout
 // elapses. A timeout is not an error: check the returned TimedOut, which
-// marks an empty Entries as the confirmed absence of a request. A shorter
+// means the history holds no request that arrived in the window. A shorter
 // http.Client.Timeout cuts the wait off earlier.
 func (c *Client) WaitForHistory(ctx context.Context, f HistoryFilter, timeout time.Duration) (*HistoryWait, error) {
 	if timeout <= 0 {

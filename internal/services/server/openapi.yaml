@@ -1,7 +1,7 @@
 openapi: 3.0.0
 info:
   title: Mock Server API
-  version: 1.0.0
+  version: 2.0.0
   description: |
     API for managing mock expectations.
 
@@ -211,7 +211,7 @@ paths:
   /api/history:
     get:
       summary: Get received requests, oldest first
-      description: "With `wait` it blocks until a request recorded strictly after `since` arrives (no `since`: after the wait was received), or answers 200 with the `X-Mock-Server: timed-out` header and the entries so far - an empty array then confirms no request arrived in the window."
+      description: "With `wait` it blocks until a request recorded strictly after `since` arrives (no `since`: after the wait was received), or answers 200 with the `X-Mock-Server: timed-out` header and the entries so far - an empty array then means the history holds no request that arrived in the window (unmatched requests under `/api/`, for example, are not recorded; in record/proxy mode a forwarded request is recorded only once the upstream has answered)."
       operationId: getHistory
       parameters:
         - name: limit
