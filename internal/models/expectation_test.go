@@ -479,6 +479,12 @@ func TestExpectation_Match_RequestJSON(t *testing.T) {
 		{name: "body not JSON", requestJSON: `{"a":1}`, body: `not json`, want: false},
 		{name: "body empty", requestJSON: `{"a":1}`, body: ``, want: false},
 		{name: "body with trailing data", requestJSON: `{"a":1}`, body: `{"a":1} trailing`, want: false},
+		{name: "body with stray ]", requestJSON: `{"a":1}`, body: `{"a":1}]`, want: false},
+		{name: "body with stray }", requestJSON: `{"a":1}`, body: `{"a":1}}`, want: false},
+		{name: "body with stray comma", requestJSON: `{"a":1}`, body: `{"a":1},`, want: false},
+		{name: "body with stray ] after whitespace", requestJSON: `{"a":1}`, body: "{\"a\":1} \n]", want: false},
+		{name: "body with second value", requestJSON: `{"a":1}`, body: `{"a":1}{"a":1}`, want: false},
+		{name: "body with trailing whitespace and newlines", requestJSON: `{"a":1}`, body: "{\"a\":1} \t\r\n\n", want: true},
 
 		// Arrays: same length, same order, elements matched recursively
 		{name: "array equal", requestJSON: `{"tags":["a","b"]}`, body: `{"tags":["a","b"],"x":1}`, want: true},
