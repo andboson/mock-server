@@ -185,8 +185,9 @@ func readInside(dir, path string) ([]byte, error) {
 	return data, nil
 }
 
-// checkYAML rejects unknown fields, repeated keys, nulls and extra documents. It uses yaml.v3 because the strict mode of yaml.v2 also
-// refuses overriding a merged key; values are still read by yaml.v2, as yaml.v3 reads dates and yes/no differently.
+// checkYAML rejects unknown fields, repeated keys, nulls and extra documents. It uses yaml.v3 because the
+// strict mode of yaml.v2 also refuses overriding a merged key; values are still read by yaml.v2, as yaml.v3
+// reads dates and yes/no differently.
 func checkYAML(data []byte) error {
 	if err := checkYAMLDocuments(data); err != nil {
 		return err
