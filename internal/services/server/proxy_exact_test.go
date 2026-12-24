@@ -107,6 +107,9 @@ func Test_serveProxy_unrepeatableRequestIsNotSaved(t *testing.T) {
 		{"non-GET with a query", "POST", "/pay?dry=1", "x"},
 		{"GET with a body", "GET", "/search", `{"q":1}`},
 		{"large body", "POST", "/upload", strings.Repeat("x", maxRecordedBodyBytes+1)},
+		// a regex reads an invalid byte as U+FFFD, so a recording of one would answer the other
+		{"U+FFFD in the body", "POST", "/x", "a\uFFFD"},
+		{"U+FFFD in the path", "POST", "/%EF%BF%BD", "a"},
 	}
 
 	for _, tt := range tests {

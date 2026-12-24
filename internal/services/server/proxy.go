@@ -197,7 +197,8 @@ func newRecording(r *http.Request, body []byte, matchInput string, resp *http.Re
 		return nil, fmt.Errorf("%w: the body of a GET request cannot be matched", errNotRecordable)
 	}
 
-	if !utf8.ValidString(matchInput) || !utf8.ValidString(r.URL.Path) {
+	// RuneError also finds invalid bytes; a regex cannot tell those from a real U+FFFD.
+	if strings.ContainsRune(matchInput, utf8.RuneError) || strings.ContainsRune(r.URL.Path, utf8.RuneError) {
 		return nil, fmt.Errorf("%w: the request path, query or body is not text", errNotRecordable)
 	}
 	if len(body) > maxRecordedBodyBytes {
