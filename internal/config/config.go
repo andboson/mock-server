@@ -21,6 +21,7 @@ const (
 	expectationsFile   = "EXPECTATIONS_FILE"
 	proxyTargetEnv     = "PROXY_TARGET"
 	corsAllowOriginEnv = "CORS_ALLOW_ORIGIN"
+	mockFilesDirEnv    = "MOCK_FILES_DIR"
 )
 
 var (
@@ -52,6 +53,14 @@ func NewConfig() (*Config, error) {
 		if err := c.ParseExpectations([]byte(expectationsData)); err != nil {
 			return nil, fmt.Errorf("parsing %s: %w", expectationsConfig, err)
 		}
+	}
+
+	dir := os.Getenv(mockFilesDirEnv)
+	if dir == "" {
+		dir = filepath.Dir(expectationsDataFile) // "." when no file is set
+	}
+	if err := c.loadMockFiles(dir); err != nil {
+		return nil, err
 	}
 
 	c.proxyTarget = os.Getenv(proxyTargetEnv)
@@ -114,6 +123,55 @@ func (ec *Config) LoadExpectationsFromFile(fileName string) error {
 	ec.expectations = append(ec.expectations, expectations...)
 
 	return nil
+}
+
+// loadMockFiles replaces each "@path" mock with the content of that file, which must be inside dir.
+func (ec *Config) loadMockFiles(dir string) error {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return fmt.Errorf("resolving the mock files folder: %w", err)
+	}
+
+	for i := range ec.expectations {
+		e := &ec.expectations[i]
+		path, ok := strings.CutPrefix(e.MockResponse, "@")
+		if !ok {
+			continue
+		}
+
+		data, err := readInside(dir, path)
+		if err != nil {
+			return fmt.Errorf("mock file %s must be a readable file inside %s (%s changes the folder): %w", path, dir, mockFilesDirEnv, err)
+		}
+		e.FileSourceOriginal, e.MockResponse = e.MockResponse, string(data)
+	}
+
+	return nil
+}
+
+// readInside reads the file at path, refusing one outside dir, also through ".." or a symlink.
+func readInside(dir, path string) ([]byte, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("resolving path: %w", err)
+	}
+	rel, err := filepath.Rel(dir, abs)
+	if err != nil {
+		return nil, fmt.Errorf("resolving path: %w", err)
+	}
+
+	f, err := os.OpenInRoot(dir, rel)
+	if err != nil {
+		return nil, fmt.Errorf("opening: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return nil, fmt.Errorf("reading: %w", err)
+	}
+
+	return data, nil
 }
 
 // checkYAML rejects unknown fields and repeated keys. It uses yaml.v3 because the strict mode of yaml.v2 also

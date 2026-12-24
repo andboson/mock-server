@@ -10,7 +10,7 @@ A single-binary, in-memory HTTP mock server (Go, `net/http` only, no framework).
 |------|------|
 | `cmd/main.go` | Wiring: config -> store -> templates -> server, signal-based shutdown |
 | `internal/config` | Loads expectations from `EXPECTATIONS_FILE` (`.yaml`/`.yml`/`.json`) then `EXPECTATIONS_CONFIG_JSON`, appended in that order |
-| `internal/models` | `Expectation` (matching logic, regex compile, `@file` loading), `HistoryItem` / `HistoryEntry` |
+| `internal/models` | `Expectation` (matching logic, regex compile), `HistoryItem` / `HistoryEntry` |
 | `internal/services/expectations` | `Store`: in-memory expectations + history behind one `sync.RWMutex` |
 | `internal/services/server` | HTTP handlers: management API, mock serving, UI pages |
 | `internal/templates` | `//go:embed *.tmpl`: `index.tmpl` (history dashboard), `expectations.tmpl` (management UI, jQuery calling the API) |
@@ -22,9 +22,9 @@ Deps: `google/uuid`, `yaml.v2`, `moul.io/http2curl`, `testify` (tests).
 
 ## Startup (`cmd/main.go`)
 
-1. `config.NewConfig()`: file first, then env JSON, appended.
+1. `config.NewConfig()`: file first, then env JSON, appended; then loads the `@file` mocks.
 2. `HISTORY_LIMIT` is parsed here (not in `config`): default 1000, `0` = unlimited, invalid -> fatal.
-3. `store.AddExpectations` compiles regexes, loads `@file` mocks, assigns a fresh UUID to those without an `id`.
+3. `store.AddExpectations` compiles regexes and assigns a fresh UUID to those without an `id`.
 4. Templates parsed (fail fast), `server.NewServer(SERVER_ADDR_HTTP)` (default `:8081`).
 5. SIGINT/SIGTERM -> `srv.Stop` with a 10s graceful-shutdown timeout. Server has `ReadHeaderTimeout` 10s and `IdleTimeout` 120s; no `ReadTimeout`/`WriteTimeout`.
 
@@ -67,7 +67,7 @@ The catch-all serves the dashboard only when `RequestURI == "/"` exactly and met
 
 - `Expectation`: `ID` (uuid, generated unless given), `MatchedCount` (`matched_count` in JSON, always starts at zero), `Method/Path/Request` (`*string`), `StatusCode`, `ResponseHeaders`, `MockResponse`, `FileSourceOriginal` (internal: the `@path` string when file-backed).
 - `HistoryItem` embeds `http.Request` plus original body, mock body, dump, cURL, matched flag, expectation ID, date. `HistoryEntry` is its JSON view (`Entry()`); `pkg/client.HistoryEntry` mirrors it by hand.
-- `@file` mocks: `CheckMockResponse` reads the file at add/update time and stores the content in `MockResponse`; `DumpAvailableExpectations` substitutes the `@path` back for display/export. The API rejects `@...` mocks (arbitrary file read) except a PUT that re-sends the expectation's existing `FileSourceOriginal`.
+- `@file` mocks: only `config.NewConfig` reads files, once, from inside one folder (`MOCK_FILES_DIR`, else the folder of `EXPECTATIONS_FILE`, else the working directory), and stores the content in `MockResponse`; the store never reads files. `DumpAvailableExpectations` substitutes the `@path` back for display/export. The API rejects `@...` mocks except a PUT or PATCH that repeats the expectation's existing `FileSourceOriginal`, which keeps the loaded content.
 
 ## Store and concurrency (`internal/services/expectations/store.go`)
 

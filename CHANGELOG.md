@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Breaking:** the server no longer starts when `EXPECTATIONS_FILE` or `EXPECTATIONS_CONFIG_JSON` has an unknown field, a YAML file repeats a key, or the file extension is not `.json`, `.yaml` or `.yml` (any letter case); these mistakes were silently ignored
+- **Breaking:** `@` mock files load only from inside the folder of `EXPECTATIONS_FILE` (the working directory when only `EXPECTATIONS_CONFIG_JSON` is set); the server no longer starts when one is outside it, also through `..` or a symlink. Set the new `MOCK_FILES_DIR` to use another folder
+- `@` files are read once, at startup: re-saving a file-backed expectation through the API keeps its content instead of reading the file again
 - **Breaking:** an `id` in a YAML expectations file is no longer ignored, as in JSON: it must be a UUID, it is kept, and an expectation repeating an earlier `id` replaces that one
 
 ### Fixed

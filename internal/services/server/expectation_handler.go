@@ -215,18 +215,6 @@ func (h *Server) UpdateExpectationHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if strings.HasPrefix(req.MockResponse, "@") {
-		existing, err := h.store.GetExpectation(id)
-		if err != nil {
-			http.Error(w, "Expectation not found", http.StatusNotFound)
-			return
-		}
-		if existing.FileSourceOriginal != req.MockResponse {
-			http.Error(w, errFileMock, http.StatusBadRequest)
-			return
-		}
-	}
-
 	if err := h.store.UpdateExpectation(id, &req); err != nil {
 		log.Printf("Failed to update expectation: %v", err)
 		http.Error(w, fmt.Sprintf("Failed to update expectation: %v", err), storeErrorStatus(err))
