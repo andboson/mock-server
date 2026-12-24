@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/andboson/mock-server/v2/internal/models"
+
 	"github.com/stretchr/testify/require"
 )
 
@@ -162,10 +164,7 @@ func TestLoadExpectationsFromFile_RequestJSON(t *testing.T) {
 }
 
 func TestLoadExpectationsFromFile_YAMLNullLookalikes(t *testing.T) {
-	for value, want := range map[string]string{
-		`"null"`: `"null"`, `'~'`: `"~"`, `"Null"`: `"Null"`,
-		"null": "", "~": "", // an unquoted one is still no value
-	} {
+	for value, want := range map[string]string{`"null"`: `"null"`, `'~'`: `"~"`, `"Null"`: `"Null"`} {
 		t.Run(value, func(t *testing.T) {
 			file := filepath.Join(t.TempDir(), "expectations.yaml")
 			require.NoError(t, os.WriteFile(file, []byte("- status: 200\n  request_json: "+value+"\n"), 0o600))
@@ -174,6 +173,49 @@ func TestLoadExpectationsFromFile_YAMLNullLookalikes(t *testing.T) {
 			require.NoError(t, c.LoadExpectationsFromFile(file))
 			require.Len(t, c.Expectations(), 1)
 			require.Equal(t, want, string(c.Expectations()[0].RequestJSON))
+		})
+	}
+}
+
+func TestLoadExpectationsFromFile_RequestJSONNull(t *testing.T) {
+	load := func(t *testing.T, name, data string) []models.Expectation {
+		t.Helper()
+
+		file := filepath.Join(t.TempDir(), name)
+		require.NoError(t, os.WriteFile(file, []byte(data), 0o600))
+		c := &Config{}
+		require.NoError(t, c.LoadExpectationsFromFile(file))
+
+		return c.Expectations()
+	}
+
+	const asNull, asAbsent = `[{"status":200,"request_json":null}]`, `[{"status":200}]`
+
+	for name, tt := range map[string]struct{ yaml, json string }{
+		"null":       {"- status: 200\n  request_json: null\n", asNull},
+		"tilde":      {"- status: 200\n  request_json: ~\n", asNull},
+		"Null":       {"- status: 200\n  request_json: Null\n", asNull},
+		"NULL":       {"- status: 200\n  request_json: NULL\n", asNull},
+		"no value":   {"- status: 200\n  request_json:\n", asNull},
+		"flow style": {`[{"status": 200, "request_json": null}]`, asNull},
+		"left out":   {"- status: 200\n", asAbsent},
+		"merged in": {
+			"- &a\n  status: 200\n  request_json: null\n- <<: *a\n",
+			`[{"status":200,"request_json":null},{"status":200,"request_json":null}]`,
+		},
+		"overrides a merged value": {
+			"- &a\n  status: 200\n  request_json: 1\n- <<: *a\n  request_json: null\n",
+			`[{"status":200,"request_json":1},{"status":200,"request_json":null}]`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fromYAML, fromJSON := load(t, "e.yaml", tt.yaml), load(t, "e.json", tt.json)
+			require.Equal(t, fromJSON, fromYAML)
+
+			last := fromYAML[len(fromYAML)-1]
+			require.NoError(t, last.Compile())
+			require.True(t, last.Match("POST", "/x", "null", nil))
+			require.Equal(t, tt.json == asAbsent, last.Match("POST", "/x", `{"a":1}`, nil))
 		})
 	}
 }
