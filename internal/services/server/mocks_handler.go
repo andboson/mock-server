@@ -49,9 +49,6 @@ func (h *Server) ServeMocks(w http.ResponseWriter, r *http.Request) {
 		bodyStr = r.URL.Query().Encode()
 	}
 
-	// Attempt to match
-	exp, found := h.store.FindMatch(r.Method, r.URL.Path, bodyStr, r.Header)
-
 	// Create history item
 	// We pass a dereferenced request (copy), but since we restored the body, it can be read again.
 	// Note: HistoryItemFromHTTPRequest will also read and close the body of the copy.
@@ -65,14 +62,11 @@ func (h *Server) ServeMocks(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("Failed to create history item: %v", err)
 	} else {
-		histItem.MockMatched = found
-		if found {
-			histItem.BodyMock = exp.MockResponse
-			histItem.ExpectationID = exp.ID.String()
-			histItem.ExpectationName = exp.Name
-		}
 		item = histItem
 	}
+
+	// A match is counted and recorded with its history entry in the same step.
+	exp, found := h.store.Match(r.Method, r.URL.Path, bodyStr, r.Header, item)
 
 	// Record/proxy mode: forward unmatched non-/api/ requests to the
 	// allowlisted upstream; serveProxy owns the history recording here.
@@ -82,14 +76,10 @@ func (h *Server) ServeMocks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A match is recorded together with its history entry under a single store
-	// lock, so a waiter released by the count can already read the entry.
 	// Probe traffic: unmatched /api/* requests are orchestration probes, not
 	// application traffic, so they are not recorded. /healthz has its own route
 	// and never reaches this handler. A matched expectation is still recorded.
-	if found {
-		h.store.RecordMatch(exp, item)
-	} else if item != nil && !strings.HasPrefix(r.URL.Path, "/api/") {
+	if !found && item != nil && !strings.HasPrefix(r.URL.Path, "/api/") {
 		h.store.AddHistory(*item)
 	}
 

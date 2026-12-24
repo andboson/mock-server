@@ -51,9 +51,9 @@ The catch-all serves the dashboard only when `RequestURI == "/"` exactly and met
 
 1. Body capped at 10 MiB (`MaxBytesReader`) -> 413. This cap applies to the mock path only; API JSON bodies are unbounded.
 2. Match input: for **GET** the "body" is `r.URL.Query().Encode()` (sorted, encoded); otherwise the raw body.
-3. `store.FindMatch(method, path, body)` under RLock: **the newest matching expectation wins** (config-loaded ones count in load order, so API-added ones beat them; an update keeps its position); no specificity ranking.
-4. If matched, `store.RecordMatch` (write lock) increments `MatchedCount`.
-5. A `HistoryItem` is built (`httputil.DumpRequest` + generated cURL via `http2curl`) and stored whether or not it matched.
+3. A `HistoryItem` is built (`httputil.DumpRequest` + generated cURL via `http2curl`), to be stored whether or not the request matches.
+4. `store.Match(...)` under the write lock: **the newest matching expectation wins** (config-loaded ones count in load order, so API-added ones beat them; an update keeps its position); no specificity ranking.
+5. On a match, the same `store.Match` call increments `MatchedCount` and appends the history item, so concurrent requests cannot exceed `times`.
 6. Response: miss -> `404`, empty body. Hit -> expectation headers; if the headers map is empty, the request's `Accept` value becomes `Content-Type`. Status `0` -> `200`. Body is `MockResponse`.
 
 ## Matching rules (`internal/models/expectation.go`)
@@ -91,7 +91,6 @@ The API shape is described in four places that are updated by hand: handlers (`i
 
 ## Known limitations / issues
 
-- `FindMatch` and `RecordMatch` take the lock separately: if an expectation is updated or removed between them, the increment lands on the stale pointer and is lost.
 - No match precedence beyond creation order (newest wins); path regexes are unanchored.
 - API request bodies have no size limit; no `WriteTimeout`.
 - All state is in memory; a restart restores only config-file/env expectations.
