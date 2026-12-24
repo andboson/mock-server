@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Breaking:** the server no longer starts when `EXPECTATIONS_FILE` or `EXPECTATIONS_CONFIG_JSON` has an unknown field, a YAML file repeats a key, or the file extension is not `.json`, `.yaml` or `.yml` (any letter case); these mistakes were silently ignored
-- An `id` in a YAML expectations file is kept, as it already was in JSON
+- **Breaking:** an `id` in a YAML expectations file is no longer ignored, as in JSON: it must be a UUID, it is kept, and an expectation repeating an earlier `id` replaces that one
 
 ### Fixed
 - Concurrent requests can no longer exceed the `times` cap of an expectation

@@ -13,6 +13,7 @@ import (
 	"github.com/andboson/mock-server/v2/internal/models"
 
 	"gopkg.in/yaml.v2"
+	yamlv3 "gopkg.in/yaml.v3"
 )
 
 const (
@@ -98,7 +99,9 @@ func (ec *Config) LoadExpectationsFromFile(fileName string) error {
 
 	switch strings.ToLower(filepath.Ext(fileName)) {
 	case ".yaml", ".yml":
-		err = yaml.UnmarshalStrict(data, &expectations)
+		if err = checkYAML(data); err == nil {
+			err = yaml.Unmarshal(data, &expectations)
+		}
 	case ".json":
 		expectations, err = decodeJSON(data)
 	default:
@@ -109,6 +112,20 @@ func (ec *Config) LoadExpectationsFromFile(fileName string) error {
 	}
 
 	ec.expectations = append(ec.expectations, expectations...)
+
+	return nil
+}
+
+// checkYAML rejects unknown fields and repeated keys. It uses yaml.v3 because the strict mode of yaml.v2 also
+// refuses overriding a merged key; values are still read by yaml.v2, as yaml.v3 reads dates and yes/no differently.
+func checkYAML(data []byte) error {
+	dec := yamlv3.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+
+	var discard []models.Expectation
+	if err := dec.Decode(&discard); err != nil && !errors.Is(err, io.EOF) { // EOF: an empty file holds no expectations
+		return fmt.Errorf("decoding YAML: %w", err)
+	}
 
 	return nil
 }

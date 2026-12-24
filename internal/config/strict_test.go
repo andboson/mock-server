@@ -28,7 +28,8 @@ func Test_LoadExpectationsFromFile_rejectsMistakes(t *testing.T) {
 		{"unknown YAML field", "e.yaml", "- path: /x\n  status_code: 500\n", "status_code"},
 		{"repeated YAML key", "e.yaml", "- path: /x\n  path: /y\n", "path"},
 		{"data after the JSON array", "e.json", `[{"path":"/x"}] [{"path":"/y"}]`, "after the JSON array"},
-		{"empty JSON file", "e.json", "", "empty"},
+		{"empty JSON file", "e.json", "", "empty JSON:"},
+		{"YAML id that is not a UUID", "e.yaml", "- id: charge-1\n", "UUID"},
 		{"unsupported extension", "e.txt", `[]`, ".json, .yaml or .yml"},
 		{"missing extension", "expectations", `[]`, ".json, .yaml or .yml"},
 	}
@@ -42,6 +43,43 @@ func Test_LoadExpectationsFromFile_rejectsMistakes(t *testing.T) {
 			require.ErrorContains(t, err, path)
 		})
 	}
+}
+
+func Test_LoadExpectationsFromFile_yamlAnchors(t *testing.T) {
+	path := writeConfig(t, "e.yaml", `
+- &base
+  path: /a
+  headers: &h {A: '1', B: '1'}
+  request_headers: &rh {X: '1'}
+  request_json: &j {a: 1, b: {c: true}}
+- <<: *base
+  path: /b
+  headers: {<<: *h, B: '2'}
+  request_headers: {<<: *rh, X: '2'}
+  request_json: {<<: *j, a: 2}
+`)
+	c := &Config{}
+	require.NoError(t, c.LoadExpectationsFromFile(path))
+
+	got := c.Expectations()
+	require.Len(t, got, 2)
+	require.Equal(t, "/b", *got[1].Path)
+	require.Equal(t, map[string]string{"A": "1", "B": "2"}, got[1].ResponseHeaders)
+	require.Equal(t, map[string]string{"X": "2"}, got[1].RequestHeaders)
+	require.JSONEq(t, `{"a":2,"b":{"c":true}}`, string(got[1].RequestJSON))
+}
+
+func Test_LoadExpectationsFromFile_yamlValuesKeepTheirMeaning(t *testing.T) {
+	path := writeConfig(t, "e.yaml", "- request_json: {day: 2026-01-01, on_sale: yes, sizes: {1: s, true: t}}\n")
+	c := &Config{}
+	require.NoError(t, c.LoadExpectationsFromFile(path))
+	require.JSONEq(t, `{"day":"2026-01-01","on_sale":true,"sizes":{"1":"s","true":"t"}}`, string(c.Expectations()[0].RequestJSON))
+}
+
+func Test_LoadExpectationsFromFile_emptyYAML(t *testing.T) {
+	c := &Config{}
+	require.NoError(t, c.LoadExpectationsFromFile(writeConfig(t, "e.yaml", "# nothing yet\n")))
+	require.Empty(t, c.Expectations())
 }
 
 func Test_LoadExpectationsFromFile_extensionCase(t *testing.T) {
