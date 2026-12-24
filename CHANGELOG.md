@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **Breaking:** the server no longer starts when `EXPECTATIONS_FILE` or `EXPECTATIONS_CONFIG_JSON` has an unknown field, a YAML file repeats a key, or the file extension is not `.json`, `.yaml` or `.yml` (any letter case); these mistakes were silently ignored
+- **Breaking:** an `id` in a YAML expectations file is no longer ignored, as in JSON: it must be a UUID, it is kept, and an expectation repeating an earlier `id` replaces that one
 - `request: "^$"` on an expectation matches an empty body, or a GET without query parameters (it matched nothing before)
 - A GET expectation whose `request` is not a valid query, such as `^a=[0-9]+;?$`, is matched as a regex (it matched only identical text before)
 - Record/proxy mode saves JSON request bodies as exact text in `request` instead of `request_json`

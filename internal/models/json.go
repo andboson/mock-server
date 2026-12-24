@@ -1,6 +1,7 @@
 package models
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,7 +14,7 @@ type JSONMessage []byte
 
 // UnmarshalJSON stores the value's raw JSON text.
 func (m *JSONMessage) UnmarshalJSON(data []byte) error {
-	*m = data
+	*m = bytes.Clone(data) // data belongs to the decoder, which reuses it
 	return nil
 }
 
@@ -42,7 +43,7 @@ func (m *JSONMessage) UnmarshalYAML(unmarshal func(any) error) error {
 	return nil
 }
 
-// yamlToJSON converts values yaml.v2 produces into ones encoding/json can
+// yamlToJSON converts values yaml.v2 or yaml.v3 produces into ones encoding/json can
 // marshal: mapping keys become strings and containers are walked recursively.
 func yamlToJSON(v any) any {
 	switch t := v.(type) {
@@ -53,6 +54,12 @@ func yamlToJSON(v any) any {
 		}
 
 		return m
+	case map[string]any: // yaml.v3
+		for k, val := range t {
+			t[k] = yamlToJSON(val)
+		}
+
+		return t
 	case []any:
 		for i, val := range t {
 			t[i] = yamlToJSON(val)

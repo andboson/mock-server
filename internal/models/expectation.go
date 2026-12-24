@@ -23,10 +23,10 @@ const emptyPattern = "^$"
 
 // Expectation represents a mock rule containing request matching criteria and the expected response.
 type Expectation struct {
-	ID           uuid.UUID `json:"id" yaml:"-"`
-	Name         string    `json:"name,omitempty" yaml:"name,omitempty"` // display only; never used for matching
-	MatchedCount int       `json:"matched_count" yaml:"-"`
-	Times        *int      `json:"times,omitempty" yaml:"times,omitempty"` // match at most this many requests; nil means unlimited
+	ID           uuid.UUID `json:"id" yaml:"id,omitempty"`
+	Name         string    `json:"name,omitempty" yaml:"name,omitempty"`         // display only; never used for matching
+	MatchedCount int       `json:"matched_count" yaml:"matched_count,omitempty"` // accepted from exports, but the store starts it at zero
+	Times        *int      `json:"times,omitempty" yaml:"times,omitempty"`       // match at most this many requests; nil means unlimited
 
 	// Request matching criteria
 	Method         *string           `json:"method,omitempty" yaml:"method,omitempty"`
