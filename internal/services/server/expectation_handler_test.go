@@ -467,11 +467,12 @@ func TestServer_ResavedFileMockKeepsStartupContent(t *testing.T) {
 			require.NoError(t, store.AddExpectation(exp))
 			id := exp.ID.String()
 
-			for _, resp := range []*http.Response{
-				putExpectation(srv, id, `{"mock":"`+source+`","delay_ms":1}`),
-				patchExpectation(srv, id, `{"mock":"`+source+`","delay_ms":2}`),
-				patchExpectation(srv, id, `{"delay_ms":3}`),
+			for _, save := range []func() *http.Response{
+				func() *http.Response { return putExpectation(srv, id, `{"mock":"`+source+`","delay_ms":1}`) },
+				func() *http.Response { return patchExpectation(srv, id, `{"mock":"`+source+`","delay_ms":2}`) },
+				func() *http.Response { return patchExpectation(srv, id, `{"delay_ms":3}`) },
 			} {
+				resp := save()
 				require.Equal(t, http.StatusOK, resp.StatusCode)
 				require.NoError(t, resp.Body.Close())
 

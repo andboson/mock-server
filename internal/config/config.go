@@ -155,12 +155,21 @@ func readInside(dir, path string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolving path: %w", err)
 	}
-	rel, err := filepath.Rel(dir, abs)
+	// Resolve both folders, so one reached through a symlink still compares equal; OpenInRoot checks the file itself.
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, fmt.Errorf("resolving folder: %w", err)
+	}
+	parent, err := filepath.EvalSymlinks(filepath.Dir(abs))
+	if err != nil {
+		return nil, fmt.Errorf("resolving path: %w", err)
+	}
+	rel, err := filepath.Rel(root, filepath.Join(parent, filepath.Base(abs)))
 	if err != nil {
 		return nil, fmt.Errorf("resolving path: %w", err)
 	}
 
-	f, err := os.OpenInRoot(dir, rel)
+	f, err := os.OpenInRoot(root, rel)
 	if err != nil {
 		return nil, fmt.Errorf("opening: %w", err)
 	}

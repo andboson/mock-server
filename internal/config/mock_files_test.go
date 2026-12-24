@@ -128,6 +128,21 @@ func Test_NewConfig_mockFilesDir(t *testing.T) {
 	})
 }
 
+func Test_NewConfig_folderReachedThroughSymlink(t *testing.T) {
+	root, mocks := mockTree(t)
+	link := filepath.Join(root, "link")
+	require.NoError(t, os.Symlink("mocks", link))
+
+	for _, tt := range []struct{ folder, path string }{{link, mocks}, {mocks, link}, {link, link}} {
+		c, err := loadMock(t, tt.folder, "@"+filepath.Join(tt.path, "ok.txt"))
+		require.NoError(t, err)
+		require.Equal(t, "fine", c.Expectations()[0].MockResponse)
+
+		_, err = loadMock(t, tt.folder, "@"+filepath.Join(tt.path, "out.txt"))
+		require.Error(t, err)
+	}
+}
+
 func Test_NewConfig_unreadableMockFileStopsStartup(t *testing.T) {
 	_, mocks := mockTree(t)
 
