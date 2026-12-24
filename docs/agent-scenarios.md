@@ -219,7 +219,7 @@ Know the limits:
 - The first answer is repeated forever. Polling until a status changes needs hand-written expectations with `times`.
 - Paths under `/api/` and the requests the server [handles itself](#what-the-history-leaves-out) are never forwarded or recorded. If the real API uses `/api/`, put `/api` in `PROXY_TARGET` and leave it out of the app's base URL. Links in the answers still contain it, so edit those as well.
 - A path with an encoded slash (`%2F`) is forwarded but not recorded, so replay has no answer for it unless another expectation matches. Matching compares decoded paths: a recorded `/a/b` also answers `/a%2Fb`, and a recorded `/a%40b` also answers `/a@b`.
-- An answer to a `Range` or `If-None-Match` request is replayed to plain requests as well ([#94](https://github.com/andboson/mock-server/issues/94)). Delete recordings with status `206` or `304`.
+- `206` and `304` answers are forwarded but not recorded. Request headers are not matched, so other answers that depend on them, such as `412` or `416`, are recorded and replayed to plain requests too. Delete those, and any `206` or `304` recordings made by earlier versions, then send the request again without headers such as `Range` or `If-None-Match`.
 
 More in [Record/Proxy mode](../README.md#recordproxy-mode).
 
